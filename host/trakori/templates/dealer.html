@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Dealer connection · TraKoRi{% endblock %}
+{% block content %}
+<section class="hero">
+  <div>
+    <p class="eyebrow">Copier service</p>
+    <h1>Dealer connection</h1>
+    <p>Your copier dealer can watch these copiers from their own dashboard: status, page counts, toner, alerts and forecasts. TraKoRi never sends documents, scans, names of people or passwords. Printing does not depend on this connection.</p>
+  </div>
+</section>
+{% if notice %}<p class="flash {{ 'bad' if notice_bad else '' }}">{{ notice }}</p>{% endif %}
+{% if cloud.connected %}
+<dl class="account-facts">
+  <div><dt>Dealer</dt><dd>{{ cloud.dealer or "Your dealer" }}</dd></div>
+  <div><dt>This office</dt><dd>{{ cloud.client or "Not named" }}</dd></div>
+  <div><dt>Last sent</dt><dd>{{ cloud.last_ok or "Not yet" }}</dd></div>
+  <div><dt>Connected since</dt><dd>{{ cloud.paired_at or "Unknown" }}</dd></div>
+</dl>
+{% if cloud.last_error %}<p class="flash bad">{{ cloud.last_error }} TraKoRi tries again on its own.</p>{% endif %}
+{% if cloud.over_limit %}<p class="flash bad">This PC shares {{ cloud.copier_count }} copiers. Your service with {{ cloud.dealer or "the dealer" }} covers {{ cloud.copier_limit }}. Printing is not affected; your dealer has been shown the difference.</p>{% endif %}
+<section class="panel">
+  <h2>Send now</h2>
+  <p class="note">TraKoRi sends an update every 15 minutes. Send one now after fixing a copier, so your dealer sees it straight away.</p>
+  <form method="post" action="/settings/dealer/check">
+    <button class="btn" type="submit"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v=55#check"/></svg>Send now</button>
+  </form>
+</section>
+<section class="panel">
+  <h2>Disconnect</h2>
+  <p class="note">Your dealer stops receiving copier status from this PC. To connect again, ask them for a new access code.</p>
+  <form method="post" action="/settings/dealer/disconnect">
+    <button class="btn quiet" type="submit">Disconnect from {{ cloud.dealer or "the dealer" }}</button>
+  </form>
+</section>
+{% else %}
+{% if cloud.last_error %}<p class="flash bad">{{ cloud.last_error }}</p>{% endif %}
+<section class="panel">
+  <h2>Connect to your dealer</h2>
+  <p class="note">Enter the access code your dealer gave you. It looks like TK-7Q4M-2HXA-9PZC and works once.</p>
+  <form method="post" action="/settings/dealer/connect">
+    <label>Access code <input name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="40" placeholder="TK-XXXX-XXXX-XXXX" required></label>
+    <button class="btn" type="submit"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v=55#check"/></svg>Connect</button>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

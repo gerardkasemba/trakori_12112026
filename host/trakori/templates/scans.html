@@ -1,0 +1,170 @@
+{% extends "base.html" %}
+{% block title %}Scans · TraKoRi{% endblock %}
+{% block content %}
+<section class="hero">
+  <div>
+    <p class="eyebrow">On this PC</p>
+    <h1>Scans</h1>
+    <p>An email scan shows up in the inbox below. A network folder sends the file to that person's computer instead.</p>
+  </div>
+</section>
+{% if notice %}<p class="flash {{ 'bad' if notice_bad else '' }}">{{ notice }}</p>{% endif %}
+<section class="panel">
+  <h2>Copier SMTP</h2>
+  <p>Choose one copier. The copier username and password sign in on that copier. They are not the mail account. Pull reads the SMTP settings. Send writes the settings on this page. Test SMTP checks the server, port, and mail password here. It sends one short message to the reply address and does not change the copier.</p>
+  {% if copiers %}
+  <form class="field-grid" method="post" action="/scans/copier-smtp">
+    <label>Copier
+      <select name="printer_id" required>
+        <option value="">Choose a copier</option>
+        {% for copier in copiers %}
+        <option value="{{ copier.id }}">{{ copier.brand }} {{ copier.model }} · {{ copier.ip_address }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Copier username <input name="admin_user" value="{{ admin_user }}" autocomplete="off"></label>
+    <label>Copier password <input name="admin_password" type="password" autocomplete="off" placeholder="Blank tries the factory password"></label>
+    <label><input type="checkbox" name="accept_cert" value="on"> Accept the copier's new certificate</label>
+    <label>SMTP server <input name="smtp_host" value="{{ copier_smtp_host }}" placeholder="smtp.office365.com"></label>
+    <label>Port <input name="smtp_port" value="{{ copier_smtp_port }}" placeholder="587"></label>
+    <label>Security <input name="smtp_security" value="{{ copier_smtp_security }}" placeholder="Required"></label>
+    <label>Reply address <input name="smtp_reply" value="{{ copier_smtp_reply }}" placeholder="scanner@company.com"></label>
+    <label>Username <input name="smtp_user" value="{{ copier_smtp_user }}"></label>
+    <label>Password
+      <span class="secret-row">
+        <input name="smtp_password" type="password" value="{{ copier_smtp_password }}" autocomplete="new-password" placeholder="{% if copier_smtp_password_set and not copier_smtp_password %}Saved on the copier. Type a new one to replace it{% endif %}">
+        <button class="btn quiet" type="button" data-toggle-secret>Show</button>
+      </span>
+    </label>
+    <label>Sign-in <input name="smtp_auth" value="{{ copier_smtp_auth }}" placeholder="No authentication"></label>
+    <div class="form-actions">
+      <button class="btn" type="submit">Send to copier</button>
+      <button class="btn quiet" type="submit" formaction="/scans/copier-smtp/pull">Pull from copier</button>
+      <button class="btn quiet" type="submit" formaction="/scans/copier-smtp/test"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v=52#mail"/></svg>Test SMTP</button>
+    </div>
+  </form>
+  {% else %}
+  <p>No copier is on this host yet. Scan the network, then choose one here.</p>
+  {% endif %}
+</section>
+{% if failed_mail %}
+<section class="panel">
+  <h2>Mail that did not send</h2>
+  <p class="note">The scan is in the person's folder. TraKoRi will try to send the email again.</p>
+  <ul class="log">
+    {% for item in failed_mail %}
+    <li>{{ item.names }} · try {{ item.attempts }}{% if item.error_message %} · {{ item.error_message }}{% endif %}</li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+<section class="panel">
+  <div class="panel-head">
+    <h2>Inbox</h2>
+    {% if groups %}<a href="/address-book">Address book</a>{% endif %}
+  </div>
+  {% if groups %}
+  {% set ready = groups | selectattr("files") | list %}
+  {% set waiting = groups | rejectattr("files") | list %}
+  <p class="note">{{ ready|length }} with scans · {{ waiting|length }} waiting. People without a scan stay on one line.</p>
+  {% if groups|length > 6 %}
+  <div class="people-tools">
+    <input id="inbox-filter" type="search" placeholder="Find a person" aria-label="Find a person">
+  </div>
+  {% endif %}
+  {% if ready %}
+  <div class="people-list inbox-ready">
+    {% for group in ready %}
+    <article class="person inbox-person" data-find="{{ group.name }} {{ group.email }}">
+      <div>
+        <strong>{{ group.name }}</strong>
+        <span class="where">{{ group.email }} · {{ group.files|length }} file{{ "" if group.files|length == 1 else "s" }}</span>
+        {% for file in group.files %}
+        <div class="scan-file">
+          {% if previews %}<img src="/api/scans/thumbnail/{{ group.folder }}/{{ file.name }}" alt="">{% endif %}
+          <p><a href="/api/scans/download/{{ group.folder }}/{{ file.name }}">{{ file.name }}</a></p>
+        </div>
+        {% endfor %}
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+  {% endif %}
+  {% if waiting %}
+  <div class="people-list">
+    {% for group in waiting %}
+    <article class="person inbox-person" data-find="{{ group.name }} {{ group.email }} {{ group.network }}">
+      <div>
+        <strong>{{ group.name }}</strong>
+        {% if group.destination == "both" %}
+        <span class="where">{{ group.email }} · Network folder {{ group.network }} · no scans yet</span>
+        {% elif group.destination == "smb" %}
+        <span class="where">Network folder {{ group.network }}</span>
+        {% else %}
+        <span class="where">{{ group.email }} · no scans yet</span>
+        {% endif %}
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+  {% endif %}
+  {% else %}
+  <p>Add someone in the address book. Scans for them show up here.</p>
+  {% endif %}
+</section>
+<section class="panel">
+  <h2>Outgoing mail</h2>
+  <p>Leave this on “Keep in the inbox” until a mail account is ready. Microsoft 365 and Google are checked when you save. The copier itself stays on plain port 2525.</p>
+  <form class="field-grid" method="post" action="/scans/mail">
+    <label>Provider
+      <select name="provider">
+        <option value="none" {% if mail_provider == 'none' %}selected{% endif %}>Keep in the inbox</option>
+        <option value="smtp" {% if mail_provider == 'smtp' %}selected{% endif %}>Company mail server, port 587</option>
+        <option value="m365" {% if mail_provider == 'm365' %}selected{% endif %}>Microsoft 365</option>
+        <option value="gmail" {% if mail_provider == 'gmail' %}selected{% endif %}>Google Workspace</option>
+      </select>
+    </label>
+    <label>Send as <input name="mail_from" value="{{ mail_from }}" placeholder="scanner@company.com"></label>
+    <label>Mail server <input name="smtp_host" value="{{ mail_host }}" placeholder="smtp.office365.com"></label>
+    <label>Port <input name="smtp_port" value="{{ mail_port }}"></label>
+    <label>Mail user <input name="smtp_user" value="{{ mail_user }}"></label>
+    <label>Mail password <input name="smtp_password" type="password" autocomplete="new-password" placeholder="{% if mail_saved %}Saved. Type a new one to replace it{% endif %}"></label>
+    <label>Microsoft tenant <input name="m365_tenant"></label>
+    <label>Microsoft client <input name="m365_client"></label>
+    <label>Microsoft secret <input name="m365_secret" type="password" autocomplete="new-password"></label>
+    <label>Google client <input name="gmail_client"></label>
+    <label>Google secret <input name="gmail_secret" type="password" autocomplete="new-password"></label>
+    <label>Google refresh token <input name="gmail_refresh" type="password" autocomplete="new-password"></label>
+    <div class="form-actions">
+      <button class="btn" type="submit">Save mail</button>
+    </div>
+  </form>
+</section>
+<script>
+document.querySelectorAll("[data-toggle-secret]").forEach((button) => {
+  const input = button.parentElement?.querySelector("input");
+  if (!input) return;
+  button.addEventListener("click", () => {
+    const hidden = input.type === "password";
+    input.type = hidden ? "text" : "password";
+    button.textContent = hidden ? "Hide" : "Show";
+  });
+});
+document.getElementById("inbox-filter")?.addEventListener("input", (event) => {
+  const query = event.target.value.trim().toLowerCase();
+  document.querySelectorAll(".inbox-person").forEach((row) => {
+    row.hidden = Boolean(query) && !row.dataset.find.toLowerCase().includes(query);
+  });
+});
+</script>
+{% if logs %}
+<section class="panel">
+  <h2>Recent deliveries</h2>
+  <ul class="log">
+    {% for item in logs %}
+    <li>{{ item.recipient_name }} · {{ item.delivery_method }} · {{ item.status }}{% if item.error_message %} · {{ item.error_message }}{% endif %}</li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% endblock %}

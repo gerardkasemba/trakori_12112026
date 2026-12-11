@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}Driver saved · TraKoRi{% endblock %}
+{% block content %}
+<section class="hero">
+  <div class="result ok" role="status">
+    <div class="result-badge" aria-hidden="true">
+      <svg class="result-draw" viewBox="0 0 52 52">
+        <circle class="ring" cx="26" cy="26" r="24" fill="none" stroke="currentColor" stroke-width="2.5"/>
+        <path class="mark" d="M15 27l7 7 15-16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+    </div>
+    <div>
+      <p class="eyebrow">On this PC</p>
+      <h1>Driver saved</h1>
+      <p class="result-message">Saved. {{ package }} is on this office PC. Create the shared printer, then send a test page.</p>
+    </div>
+  </div>
+</section>
+<section class="panel">
+  {% if message and (message_bad or 'Updated' in message) %}<p class="{{ 'flash bad' if message_bad else '' }}">{{ message }}</p>{% endif %}
+  {% if printers %}
+  <ul class="cards">
+    {% for p in printers %}
+    <li>
+      <strong>{{ p.brand }} {{ p.model }}</strong>
+      <span>{{ p.ip_address }}</span>
+      {% if p.queue_ready %}
+      <form class="test-print" method="post" action="/printers/{{ p.id }}/test">
+        {% if p.shares %}
+        <label>Printer
+          <select name="driver">
+            {% for share in p.shares %}
+            <option value="{{ share }}">{{ share }}{% if share == p.shared_name %} · Main printer{% endif %}</option>
+            {% endfor %}
+          </select>
+        </label>
+        {% endif %}
+        <button class="btn" type="submit"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v=52#page"/></svg>Send test print</button>
+      </form>
+      {% else %}
+      <p class="note">Create the shared printer, then send a test page.</p>
+      <a class="btn" href="/printers/{{ p.id }}">Open this copier</a>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p>No copier is on this host yet. Discover one, then send the test print from its page.</p>
+  {% endif %}
+  <p><a href="/">Back to copiers</a></p>
+</section>
+{% endblock %}

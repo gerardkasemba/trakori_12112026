@@ -1,0 +1,7 @@
+[Unit]
+Description=Check or install Raspberry Pi system updates
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/trakori-system-update
+TimeoutStartSec=30min

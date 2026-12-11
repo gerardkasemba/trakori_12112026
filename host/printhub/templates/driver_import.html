@@ -1,0 +1,55 @@
+{% extends 'base.html' %}
+{% block title %}Add driver{% endblock %}
+{% block content %}
+<div class="pagehead"><div><h1>Add driver</h1><p class="muted">{{ job.source | truncate(90, true) }}</p></div></div>
+<section class="sheet">
+  {% if job.state == 'running' %}
+    <div class="scanning" role="status"><span class="paper" aria-hidden="true"></span><span id="step">{{ job.step }}…</span></div>
+    <progress id="bar" max="100" style="margin-top: 1rem" {% if not job.total %}hidden{% endif %}></progress>
+    <p class="muted small" style="margin: 0.75rem 0 0">Large manufacturer packages can take a minute or two.</p>
+  {% elif job.state == 'error' %}
+    <h2>The driver couldn't be added</h2>
+    <p>{{ job.error }}</p>
+    <a class="btn secondary" href="{{ url_for('drivers_page') }}">Back to drivers</a>
+  {% elif job.state == 'choose' %}
+    <h2>{{ job.candidates | length }} drivers found</h2>
+    <p class="muted small">Tick the models you install. If a driver needs extra software such as kyofilter, it will not print on this hub. Go back and upload the model's Linux PPD instead.</p>
+    <form method="post" class="stack" style="max-width: none">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      <input type="text" id="filter" placeholder="Filter, for example MZ5001" aria-label="Filter drivers" autocomplete="off">
+      <div class="choose-list" id="list">
+        {% for c in job.candidates %}
+        <label data-name="{{ c.display | lower }}"><input type="checkbox" name="sha" value="{{ c.sha }}">
+          <span>{{ c.display }}{% if c.language and c.language|lower != 'english' %} <span class="muted small">({{ c.language }})</span>{% endif %}
+          {% if c.missing_filters %}<span class="warn">Needs manufacturer software: {{ c.missing_filters | join(', ') }}</span>{% endif %}</span></label>
+        {% endfor %}
+      </div>
+      <div class="actions"><button class="btn" type="submit" data-busy="Adding…">Add selected drivers</button><a href="{{ url_for('drivers_page') }}">Cancel</a></div>
+    </form>
+  {% endif %}
+</section>
+{% endblock %}
+{% block scripts %}
+{% if job.state == 'running' %}
+<script>
+(async function poll() {
+  const r = await fetch('{{ url_for("driver_import_status", token=token) }}');
+  const s = await r.json();
+  if (s.state !== 'running') { location.reload(); return; }
+  document.getElementById('step').textContent = s.step + '…' + (s.received ? ` ${(s.received / 1048576).toFixed(1)} MB` : '');
+  const bar = document.getElementById('bar');
+  if (s.total) { bar.hidden = false; bar.value = Math.round(100 * s.received / s.total); }
+  setTimeout(poll, 800);
+})();
+</script>
+{% elif job.state == 'choose' %}
+<script>
+  document.getElementById('filter').addEventListener('input', e => {
+    const terms = e.target.value.toLowerCase().split(/\s+/).filter(Boolean);
+    document.querySelectorAll('#list label').forEach(l => {
+      l.hidden = !terms.every(t => l.dataset.name.includes(t)) && !l.querySelector('input').checked;
+    });
+  });
+</script>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}Account · TraKoRi{% endblock %}
+{% block content %}
+<section class="hero">
+  <div>
+    <p class="eyebrow">This computer</p>
+    <h1>Account</h1>
+    <p>This is the one sign-in for TraKoRi on this computer. Employees do not use it. A change asks for the current password.</p>
+  </div>
+</section>
+{% if notice %}<p class="flash {{ 'bad' if notice_bad else '' }}">{{ notice }}</p>{% endif %}
+<dl class="account-facts">
+  <div><dt>Username</dt><dd>{{ username or "Not named yet" }}</dd></div>
+  <div><dt>This computer</dt><dd>{{ computer }}</dd></div>
+  <div><dt>Session</dt><dd>12 hours</dd></div>
+</dl>
+<section class="panel">
+  <h2>Username</h2>
+  <p class="note">The name shown while this account is signed in. It does not change the password.</p>
+  <form method="post" action="/settings/account/name">
+    <label>New username <input name="username" value="{{ username }}" autocomplete="username" required></label>
+    <label>Current password <input name="password" type="password" autocomplete="current-password" required></label>
+    <button class="btn" type="submit"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v=55#check"/></svg>Save username</button>
+  </form>
+</section>
+<section class="panel">
+  <h2>Password</h2>
+  <p class="note">This browser stays signed in. Any other browser must sign in again. Use at least 8 characters.</p>
+  <form method="post" action="/settings/account/password">
+    <label>Current password <input name="password" type="password" autocomplete="current-password" required></label>
+    <label>New password <input name="new_password" type="password" autocomplete="new-password" required></label>
+    <label>Confirm new password <input name="confirm" type="password" autocomplete="new-password" required></label>
+    <button class="btn" type="submit"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v=55#key"/></svg>Save password</button>
+  </form>
+</section>
+<section class="panel">
+  <h2>Where the admin site opens</h2>
+  <p class="note">{% if admin_local_only %}Only this PC can open the admin site. The password stays on this computer. TraKoRi-Connect and scan mail keep working from other computers.{% else %}Another computer on this network can open the admin site. The password is visible on that network.{% endif %}</p>
+  <form method="post" action="/settings/account/reach">
+    <label><input type="checkbox" name="local_only" value="1" {% if admin_local_only %}checked{% endif %}> Open the admin site only on this PC</label>
+    <label>Current password <input name="password" type="password" autocomplete="current-password" required></label>
+    <button class="btn" type="submit"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v=55#check"/></svg>Save</button>
+  </form>
+</section>
+<section class="panel">
+  <h2>Recovery code</h2>
+  <p class="note">{% if recovery_ready %}A recovery code is already saved. A new one replaces it, and the old code stops working.{% else %}There is no recovery code yet. Make one and write it down.{% endif %} It is shown once.</p>
+  <form method="post" action="/settings/account/recovery" onsubmit="return confirm('The current recovery code will stop working. Continue?')">
+    <label>Current password <input name="password" type="password" autocomplete="current-password" required></label>
+    <button class="btn quiet" type="submit"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v=55#key"/></svg>Make a new recovery code</button>
+  </form>
+</section>
+{% endblock %}

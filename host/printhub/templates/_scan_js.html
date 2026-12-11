@@ -1,0 +1,20 @@
+<script>
+(() => {
+  const form = document.getElementById('scan-form');
+  async function poll() {
+    const r = await fetch('{{ url_for("scan_status") }}');
+    const s = await r.json();
+    if (s.state === 'running') {
+      const t = document.getElementById('scan-text');
+      if (t) t.textContent = `Looking for printers on this network… ${s.elapsed}s`;
+      setTimeout(poll, 1000);
+    } else { location.reload(); }
+  }
+  if (form) form.addEventListener('submit', async e => {
+    e.preventDefault();
+    await fetch(form.action, {method: 'POST', body: new FormData(form), headers: {'X-Requested-With': 'fetch'}});
+    location.reload();
+  });
+  {% if scan.state == 'running' %}poll();{% endif %}
+})();
+</script>

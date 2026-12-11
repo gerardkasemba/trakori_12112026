@@ -1,0 +1,148 @@
+{% extends "base.html" %}
+{% block title %}AI connection · TraKoRi{% endblock %}
+{% block content %}
+{% set local = config.mode == 'LOCAL_OLLAMA' %}
+{% set chosen = config.provider_name if config.provider_name != 'ollama' else 'openai' %}
+{% set active = 'ollama' if local else chosen %}
+{% set preset = (config.providers | selectattr('id', 'equalto', active) | list | first) %}
+{% set custom = config.base_url != preset.address or config.text_model != preset.text or config.vision_model != preset.vision %}
+<section class="hero">
+  <div>
+    <p class="eyebrow">This computer</p>
+    <h1>AI connection</h1>
+    <p>Choose who answers when someone describes a job preset. TraKoRi fills in the address and the model. You only add a key, or use a model already on this network.</p>
+  </div>
+</section>
+{% if notice %}<p class="flash {{ 'bad' if notice_bad else '' }}">{{ notice }}</p>{% endif %}
+<section class="panel">
+  <form method="post" action="/settings/ai" data-ai-form>
+    <fieldset class="pick-set">
+      <legend>Choose one</legend>
+      <div class="pick-grid two">
+        <label class="pick">
+          <input type="radio" name="mode" value="BYOK" {{ 'checked' if not local else '' }}>
+          <span>
+            <strong><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v=52#key"/></svg> Your own key</strong>
+            <span class="meta">OpenAI, Anthropic, Google, or OpenRouter. Paste the key from that company's site.</span>
+          </span>
+        </label>
+        <label class="pick">
+          <input type="radio" name="mode" value="LOCAL_OLLAMA" {{ 'checked' if local else '' }}>
+          <span>
+            <strong><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v=52#pc"/></svg> A model on this network</strong>
+            <span class="meta">Ollama on this computer. No key. The model has to be installed here.</span>
+          </span>
+        </label>
+      </div>
+    </fieldset>
+    <p class="note">TraKoRi's own cloud is not connected on this computer. A chat subscription is not a key.</p>
+
+    <div data-cloud {{ 'hidden' if local else '' }}>
+      <fieldset class="pick-set">
+        <legend>Which company</legend>
+        <div class="pick-grid">
+          {% for provider in config.providers if provider.id != 'ollama' %}
+          <label class="pick">
+            <input type="radio" name="provider_name" value="{{ provider.id }}" {{ 'checked' if provider.id == chosen else '' }}>
+            <span>
+              <strong>{{ provider.label }}</strong>
+              <span class="meta">{{ provider.blurb }} Address and model are filled in.</span>
+            </span>
+          </label>
+          {% endfor %}
+        </div>
+      </fieldset>
+      <label>Key {% if config.masked_key %}<span class="note">saved as {{ config.masked_key }}</span>{% endif %}
+        <input name="api_key" type="password" autocomplete="new-password" placeholder="Leave blank to keep the saved key">
+      </label>
+      <p class="note">The key is encrypted for this Windows sign-in and is not shown again. A picture of an old driver is sent only when someone attaches one.</p>
+    </div>
+
+    <div data-local {{ 'hidden' if not local else '' }}>
+      <p>Ollama answers from this computer. Install it, then install <strong>llama3.2</strong> for a written description and <strong>llama3.2-vision</strong> for a picture.</p>
+    </div>
+
+    <div class="filled">
+      <h2>Filled in for you</h2>
+      <p class="note">Choosing a company sets these. You do not need to look up an address or a model name.</p>
+      <dl>
+        <div><dt>Address</dt><dd data-show="address">{{ config.base_url }}</dd></div>
+        <div><dt>Written description</dt><dd data-show="text">{{ config.text_model }}</dd></div>
+        <div><dt>Picture of a driver</dt><dd data-show="vision">{{ config.vision_model }}</dd></div>
+      </dl>
+      {% for provider in config.providers %}
+      <p class="links" data-help="{{ provider.id }}" {{ 'hidden' if provider.id != active else '' }}>
+        <a class="btn quiet" href="{{ provider.key_url }}" target="_blank" rel="noopener noreferrer"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v=52#key"/></svg>{{ provider.key_label }}</a>
+        <a href="{{ provider.guide_url }}" target="_blank" rel="noopener noreferrer">{{ provider.guide_label }}</a>
+      </p>
+      {% endfor %}
+    </div>
+
+    <details class="ai-advanced" {{ 'open' if custom else '' }}>
+      <summary>Use a different address or model</summary>
+      <p class="note">Leave these as they are unless that company gave you a different address or model name.</p>
+      <label>Address <input name="base_url" value="{{ config.base_url }}" autocomplete="off"></label>
+      <label>Model for a written description <input name="text_model" value="{{ config.text_model }}"></label>
+      <label>Model for a picture of a driver <input name="vision_model" value="{{ config.vision_model }}"></label>
+    </details>
+    <input type="hidden" name="use_preset" value="{{ '0' if custom else '1' }}">
+    <button class="btn" type="submit"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v=52#check"/></svg>Save and check</button>
+  </form>
+</section>
+<script type="application/json" id="ai-presets">{{ config.providers | tojson }}</script>
+<script>
+(function () {
+  var form = document.querySelector("[data-ai-form]");
+  var raw = document.getElementById("ai-presets");
+  if (!form || !raw) return;
+  var byId = {};
+  JSON.parse(raw.textContent).forEach(function (item) { byId[item.id] = item; });
+  var presetField = form.querySelector("[name=use_preset]");
+  function mode() {
+    var picked = form.querySelector("input[name=mode]:checked");
+    return picked ? picked.value : "BYOK";
+  }
+  function providerId() {
+    if (mode() === "LOCAL_OLLAMA") return "ollama";
+    var picked = form.querySelector("input[name=provider_name]:checked");
+    return picked ? picked.value : "openai";
+  }
+  function show(id) {
+    document.querySelectorAll("[data-help]").forEach(function (node) {
+      node.hidden = node.getAttribute("data-help") !== id;
+    });
+    var localMode = mode() === "LOCAL_OLLAMA";
+    var cloud = form.querySelector("[data-cloud]");
+    var local = form.querySelector("[data-local]");
+    if (cloud) cloud.hidden = localMode;
+    if (local) local.hidden = !localMode;
+  }
+  function paint() {
+    document.querySelector("[data-show=address]").textContent = form.base_url.value;
+    document.querySelector("[data-show=text]").textContent = form.text_model.value;
+    document.querySelector("[data-show=vision]").textContent = form.vision_model.value;
+  }
+  function apply(force) {
+    var preset = byId[providerId()];
+    if (!preset) return;
+    if (force || presetField.value !== "0") {
+      presetField.value = "1";
+      form.base_url.value = preset.address;
+      form.text_model.value = preset.text;
+      form.vision_model.value = preset.vision;
+    }
+    paint();
+    show(providerId());
+  }
+  form.addEventListener("change", function (event) {
+    var name = event.target.name;
+    if (name === "mode" || name === "provider_name") apply(true);
+    if (name === "base_url" || name === "text_model" || name === "vision_model") {
+      presetField.value = "0";
+      paint();
+    }
+  });
+  apply(false);
+})();
+</script>
+{% endblock %}

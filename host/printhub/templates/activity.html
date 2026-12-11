@@ -1,0 +1,12 @@
+{% extends 'base.html' %}
+{% block title %}Activity{% endblock %}
+{% block content %}
+<div class="pagehead"><div><h1>Activity</h1><p class="muted">What TrakoRi has done and noticed, newest first.</p></div></div>
+<section class="sheet">
+  {% if events %}
+  <ul class="events">
+    {% for e in events %}<li><time title="{{ e.ts | int }}">{{ ago(e.ts) }}</time><span class="{{ e.level }}">{{ e.message }}</span></li>{% endfor %}
+  </ul>
+  {% else %}<p class="muted" style="margin:0">Nothing yet.</p>{% endif %}
+</section>
+{% endblock %}

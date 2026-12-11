@@ -1,0 +1,274 @@
+{% extends "base.html" %}
+{% block title %}Copiers · TraKoRi{% endblock %}
+{% block content %}
+{% set seconds = status.service_uptime_seconds %}
+{% set hours = seconds // 3600 %}
+{% set minutes = (seconds % 3600) // 60 %}
+<section class="hero">
+  <div>
+    <p class="eyebrow">Localhost · this computer</p>
+    <h1>Office host</h1>
+    <p>TraKoRi runs as a Windows service on this PC, so printing continues when nobody is signed in. The tray window only opens this page. Closing it does not stop printing. The screen can turn off. This computer will not go to sleep on its own, and closing the lid leaves TraKoRi running. Shutting it off, or choosing Sleep, stops TraKoRi. Employees do not install TraKoRi. Windows computers add a printer with TraKoRi-Connect. A phone or a Mac uses the print menu. Employee computers connect to \\{{ status.host_name }}\ and the share name. On the office router, reserve {{ status.ip_address }} for this PC so the address does not change.</p>
+  </div>
+  <div class="places">
+    <div class="place">
+      <span>This PC</span>
+      <strong>http://127.0.0.1:{{ status.port }}</strong>
+    </div>
+    <div class="place">
+      {% if admin_local_only %}
+      <span>Other computers</span>
+      <strong>TraKoRi-Connect</strong>
+      {% else %}
+      <span>Other devices on the network</span>
+      <strong>http://{{ status.host_name }}:{{ status.port }}</strong>
+      {% endif %}
+    </div>
+  </div>
+  <div class="stats">
+    <div class="stat"><span>Copiers</span><b>{{ status.monitored_printers_count }}</b></div>
+    <div class="stat"><span>Print spooler</span><b>{{ "Running" if status.spooler_running else "Not running" }}</b></div>
+    <div class="stat"><span>This PC</span><b>{{ "Stays awake" if status.stay_awake else "Can sleep" }}</b></div>
+    <div class="stat"><span>Agent uptime</span><b>{% if hours %}{{ hours }}h {{ minutes }}m{% elif minutes %}{{ minutes }}m{% else %}Just started{% endif %}</b></div>
+  </div>
+</section>
+
+<section class="panel">
+  <h2>Copiers on this host</h2>
+  {% if notice %}<p class="flash">{{ notice }}</p>{% endif %}
+  {% if printers %}
+  {% if printers|length > 4 %}
+  <div class="package-tools">
+    <input id="copier-filter" type="search" placeholder="Find a copier" aria-label="Find a copier">
+    <p class="note" id="copier-count">{{ printers|length }} copiers on this host.</p>
+  </div>
+  {% endif %}
+  <ul class="cards" id="copier-list">
+    {% for p in printers %}
+    <li class="copier" data-find="{{ p.brand }} {{ p.model }} {{ p.ip_address }} {{ p.shared_name }}" {% if loop.index > 4 %}hidden{% endif %}>
+      <div>
+        <a href="/printers/{{ p.id }}">
+          <span class="ico-wrap"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v=52#copier"/></svg></span>
+          <span>
+            <strong>{{ p.brand }} {{ p.model }}</strong>
+            <span class="meta">{{ p.ip_address }} · {{ p.shared_name }}</span>
+            {% if not p.driver_installed %}<span class="meta missing">Driver: missing</span><span class="meta">Shared printer: not created</span>{% elif not p.queue_ready %}<span class="meta">Driver: saved on this PC{% if p.driver_name %} · {{ p.driver_name }}{% endif %}</span><span class="meta">Shared printer: not created. Create the shared printer{% if p.status == "OFFLINE" %} when it is back on the network{% endif %}</span>{% else %}<span class="meta">Driver: saved on this PC{% if p.driver_name %} · {{ p.driver_name }}{% endif %}</span><span class="meta">Shared printer: created</span>{% endif %}
+          </span>
+          <span class="pill {{ p.status_tone or p.status|lower }}">{{ p.status }}</span>
+        </a>
+        {% if not p.driver_installed and p.driver_download_url %}
+        <a class="driver-link" href="{{ p.driver_download_url }}" target="_blank" rel="noopener noreferrer">{{ p.driver_download_label }}</a>
+        {% endif %}
+      </div>
+      <form method="post" action="/printers/{{ p.id }}/remove">
+        <button class="btn bad" type="submit">Remove</button>
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+  {% if printers|length > 4 %}
+  <button class="btn quiet" type="button" id="copier-more">Show all {{ printers|length }} copiers</button>
+  {% endif %}
+  {% else %}
+  <p>No copiers yet. Find them on the network.</p>
+  {% endif %}
+  <p><a class="btn" href="/discovery">Find copiers</a></p>
+</section>
+
+<section class="panel">
+  <h2>Windows driver</h2>
+  <p>Upload the driver you downloaded. An .exe, .zip, or .inf is fine. TraKoRi unpacks a setup program and keeps the driver on this PC for that brand.</p>
+  <form class="driver-upload" id="driver-upload" method="post" action="/drivers/upload" enctype="multipart/form-data">
+    <label class="drop">
+      <input type="file" name="file" accept=".exe,.msi,.zip,.inf" required>
+      <span class="drop-mark" aria-hidden="true"><svg class="ico drop-ico"><use href="/static/icons.svg?v=60#upload"/></svg></span>
+      <span class="drop-copy">
+        <strong>Choose a driver file</strong>
+        <span>Drop it here, or click to browse. .exe, .msi, .zip, or .inf.</span>
+      </span>
+      <span class="drop-file">No file chosen</span>
+    </label>
+    <div class="form-actions">
+      <button class="btn" type="submit"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v=60#upload"/></svg><span>Save driver package</span></button>
+    </div>
+    <div class="upload-result" hidden role="alert"></div>
+  </form>
+  {% if packages %}
+  {% if packages|length > 4 %}
+  <div class="package-tools">
+    <input id="package-filter" type="search" placeholder="Find a driver" aria-label="Find a driver">
+    <p class="note" id="package-count">{{ packages|length }} drivers on this PC.</p>
+  </div>
+  {% endif %}
+  <ul class="package-list" id="package-list">
+    {% for package in packages %}
+    <li data-find="{{ package.label }} {{ package.brand }}" {% if loop.index > 4 %}hidden{% endif %}>
+      <span class="package-name">
+        <span class="driver-mark" aria-hidden="true"><svg class="ico"><use href="/static/icons.svg?v=61#driver"/></svg></span>
+        <span class="package-id">
+          <strong>{{ package.label }}</strong>
+          {% if package.brand %}<span class="meta">{{ package.brand }}</span>{% endif %}
+        </span>
+      </span>
+      <form method="post" action="/drivers/package/remove">
+        <input type="hidden" name="package" value="{{ package.id }}">
+        <button class="btn bad" type="submit">Remove</button>
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+  {% if packages|length > 4 %}
+  <button class="btn quiet" type="button" id="package-more">Show all {{ packages|length }} drivers</button>
+  {% endif %}
+  {% endif %}
+</section>
+
+{% if events %}
+<section class="panel">
+  <div class="panel-head">
+    <h2>Activity</h2>
+    <a href="/activity">All activity{% if event_total > events|length %} · {{ event_total }}{% endif %}</a>
+  </div>
+  <ul class="activity">
+    {% for e in events %}
+    <li class="{{ 'error' if e.level == 'error' else '' }}">
+      <time>{{ e.when }}</time>
+      {% if e.long %}
+      <details>
+        <summary>{{ e.preview }}</summary>
+        <p>{{ e.message }}</p>
+      </details>
+      {% else %}
+      <span class="msg">{{ e.message }}</span>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+<script>
+(function () {
+  const form = document.getElementById("driver-upload");
+  if (!form) return;
+  const input = form.querySelector("input[type=file]");
+  const zone = form.querySelector(".drop");
+  const chosen = form.querySelector(".drop-file");
+  const result = form.querySelector(".upload-result");
+  const button = form.querySelector("button[type=submit]");
+  const label = button.querySelector("span");
+  function showFile() {
+    const file = input.files && input.files[0];
+    chosen.textContent = file ? file.name : "No file chosen";
+    zone.classList.toggle("has-file", !!file);
+    if (file && result) result.hidden = true;
+  }
+  input.addEventListener("change", showFile);
+  input.addEventListener("dragenter", () => zone.classList.add("over"));
+  input.addEventListener("dragover", () => zone.classList.add("over"));
+  input.addEventListener("dragleave", () => zone.classList.remove("over"));
+  input.addEventListener("drop", () => zone.classList.remove("over"));
+  const packageList = document.getElementById("package-list");
+  const packageMore = document.getElementById("package-more");
+  const packageFilter = document.getElementById("package-filter");
+  if (packageList) {
+    const rows = [...packageList.querySelectorAll("li")];
+    let open = false;
+    function paintPackages() {
+      const query = (packageFilter && packageFilter.value || "").trim().toLowerCase();
+      let shown = 0;
+      rows.forEach((row, index) => {
+        const match = !query || (row.dataset.find || "").toLowerCase().includes(query);
+        const keep = match && (open || query || index < 4);
+        row.hidden = !keep;
+        if (keep) shown += 1;
+      });
+      const count = document.getElementById("package-count");
+      if (count) {
+        count.textContent = query
+          ? (shown ? shown + " matching" : "No driver matches that.")
+          : rows.length + " drivers on this PC.";
+      }
+      if (packageMore) {
+        packageMore.hidden = !!query;
+        packageMore.textContent = open ? "Show fewer" : "Show all " + rows.length + " drivers";
+      }
+    }
+    packageFilter?.addEventListener("input", paintPackages);
+    packageMore?.addEventListener("click", () => { open = !open; paintPackages(); });
+  }
+  const copierList = document.getElementById("copier-list");
+  const copierMore = document.getElementById("copier-more");
+  const copierFilter = document.getElementById("copier-filter");
+  if (copierList) {
+    const rows = [...copierList.querySelectorAll("li")];
+    let open = false;
+    function paintCopiers() {
+      const query = (copierFilter && copierFilter.value || "").trim().toLowerCase();
+      let shown = 0;
+      rows.forEach((row, index) => {
+        const match = !query || (row.dataset.find || "").toLowerCase().includes(query);
+        const keep = match && (open || query || index < 4);
+        row.hidden = !keep;
+        if (keep) shown += 1;
+      });
+      const count = document.getElementById("copier-count");
+      if (count) {
+        count.textContent = query
+          ? (shown ? shown + " matching" : "No copier matches that.")
+          : rows.length + " copiers on this host.";
+      }
+      if (copierMore) {
+        copierMore.hidden = !!query;
+        copierMore.textContent = open ? "Show fewer" : "Show all " + rows.length + " copiers";
+      }
+    }
+    copierFilter?.addEventListener("input", paintCopiers);
+    copierMore?.addEventListener("click", () => { open = !open; paintCopiers(); });
+  }
+  function badge(kind) {
+    const mark = kind === "ok"
+      ? '<path class="mark" d="M15 27l7 7 15-16"/>'
+      : '<path class="mark" d="M18 18l16 16M34 18L18 34"/>';
+    return '<div class="result ' + kind + '"><div class="result-badge"><svg class="result-draw" viewBox="0 0 52 52" aria-hidden="true"><circle class="ring" cx="26" cy="26" r="24" fill="none" stroke="currentColor" stroke-width="2.5"/><g fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">' + mark + '</g></svg></div><div><strong class="result-message"></strong></div></div>';
+  }
+  form.addEventListener("submit", async (event) => {
+    if (!window.fetch || !input.files || !input.files.length) return;
+    event.preventDefault();
+    form.classList.add("saving");
+    button.disabled = true;
+    label.textContent = "Saving the driver…";
+    if (result) result.hidden = true;
+    try {
+      const response = await fetch(form.action, { method: "POST", body: new FormData(form) });
+      const html = await response.text();
+      if (!response.ok) {
+        const doc = new DOMParser().parseFromString(html, "text/html");
+        const message = (doc.querySelector(".result-message") || {}).textContent || "That driver could not be saved.";
+        result.innerHTML = badge("bad");
+        result.querySelector(".result-message").textContent = message.trim();
+        result.hidden = false;
+        form.classList.remove("saving");
+        button.disabled = false;
+        label.textContent = "Save driver package";
+        return;
+      }
+      result.innerHTML = badge("ok");
+      result.querySelector(".result-message").textContent = "Saved. The driver is on this PC.";
+      result.hidden = false;
+      window.setTimeout(() => {
+        document.open();
+        document.write(html);
+        document.close();
+      }, 900);
+    } catch (error) {
+      result.innerHTML = badge("bad");
+      result.querySelector(".result-message").textContent = "That driver could not be saved. Try again.";
+      result.hidden = false;
+      form.classList.remove("saving");
+      button.disabled = false;
+      label.textContent = "Save driver package";
+    }
+  });
+})();
+</script>
+{% endblock %}

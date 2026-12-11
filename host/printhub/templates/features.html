@@ -1,0 +1,40 @@
+{% extends 'base.html' %}
+{% block title %}Features{% endblock %}
+{% block content %}
+<div class="pagehead"><div><h1>What Windows will show</h1><p class="muted">This is the print dialog after Add device. TrakoRi reads each driver file and adds the staple, hole punch, tray, color, and two-sided choices CUPS would skip.</p></div></div>
+{% if not reports %}
+  <section class="sheet empty"><h2>Add a printer first</h2><p class="muted">The list appears here once a printer is on this hub.</p><a class="btn" href="{{ url_for('add') }}">Find printers</a></section>
+{% else %}
+  {% for item in reports %}
+  <section class="sheet">
+    <h2>{{ item.name }}</h2>
+    {% if item.device %}<p class="muted">{{ item.device }}</p>{% endif %}
+    <p>{{ item.note }}</p>
+    {% if item.shown %}
+    <h3>Windows will show</h3>
+    <ul class="feature-list">
+      {% for line in item.shown %}<li>{{ line }}</li>{% endfor %}
+    </ul>
+    {% endif %}
+    {% if item.filled %}
+    <h3>Added, because CUPS misses these names</h3>
+    <ul class="feature-list">
+      {% for line in item.filled %}<li>{{ line }}</li>{% endfor %}
+    </ul>
+    {% endif %}
+    {% if item.passed %}
+    <h3>Passed to the printer, left out of the Windows dialog</h3>
+    <ul class="feature-list">
+      {% for line in item.passed %}<li>{{ line }}</li>{% endfor %}
+    </ul>
+    {% endif %}
+    {% if item.withheld %}
+    <h3>Only in the manufacturer's driver</h3>
+    <ul class="feature-list">
+      {% for line in item.withheld %}<li>{{ line }}</li>{% endfor %}
+    </ul>
+    {% endif %}
+  </section>
+  {% endfor %}
+{% endif %}
+{% endblock %}

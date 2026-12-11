@@ -1,0 +1,168 @@
+{% extends "base.html" %}
+{% block title %}Printer settings · TraKoRi{% endblock %}
+{% block content %}
+<section class="hero">
+  <p class="back"><a class="btn quiet" href="/printers/{{ printer.id }}"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v=52#back"/></svg>Back to this copier</a></p>
+  <div>
+    <p class="eyebrow">{{ printer.brand }} {{ printer.model }}</p>
+    <h1>Printer settings</h1>
+    <p>These are the settings for this printer. Save writes them onto it. A new name adds another printer on this copier, so people can choose that one instead.</p>
+  </div>
+</section>
+{% if notice %}<p class="flash {{ 'bad' if notice_bad else '' }}">{{ notice }}</p>{% endif %}
+{% if load_error %}<p class="flash bad">{{ load_error }}</p>{% endif %}
+{% if proposal %}
+<section class="panel">
+  <h2>What will change</h2>
+  {% if proposal.summary %}<p>{{ proposal.summary }}</p>{% endif %}
+  {% if proposal.selected %}
+  <ul class="choice-list">
+    {% for item in proposal.selected %}
+    <li><strong>{{ item.feature_label }}</strong> {{ item.option_label }}{% if item.reason %} <span>{{ item.reason }}</span>{% endif %}</li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p>Nothing in that description matched a setting in this driver file.</p>
+  {% endif %}
+  {% if proposal.warnings %}
+  <h3>Not in this driver file</h3>
+  <ul class="warn-list">
+    {% for warning in proposal.warnings %}<li>{{ warning }}</li>{% endfor %}
+  </ul>
+  {% endif %}
+</section>
+{% endif %}
+<section class="panel">
+  <h2>Printer</h2>
+  <p class="note">Save writes onto the printer you pick. A new name copies it and then applies the settings you change.</p>
+  <form method="get" action="/printers/{{ printer.id }}/job">
+    <label>Start from printer
+      <select name="driver" onchange="this.form.submit()">
+        {% for item in drivers %}
+        <option value="{{ item.share_name }}" {{ 'selected' if item.share_name == source else '' }}>{{ item.share_name }}{% if item.original %} · Main printer{% endif %}</option>
+        {% endfor %}
+      </select>
+    </label>
+  </form>
+</section>
+<section class="panel">
+  <h2>Describe the job</h2>
+  <form method="post" action="/printers/{{ printer.id }}/job/suggest" enctype="multipart/form-data">
+    <input type="hidden" name="source" value="{{ source }}">
+    <label>What should the finished pages look like?
+      <textarea name="prompt" rows="4" placeholder="11×17 saddle-stitched bulletin, folded to letter size">{{ prompt }}</textarea>
+    </label>
+    <label>Picture of an old driver window, optional
+      <input name="picture" type="file" accept="image/png,image/jpeg">
+    </label>
+    <p class="note">The description, and the picture if you attach one, go to the <a href="/settings/ai">AI connection</a>. The key stays on this computer.</p>
+    <button class="btn" type="submit"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v=52#search"/></svg>Suggest settings</button>
+  </form>
+</section>
+{% if choices.primary or choices.more %}
+<section class="panel">
+  <h2>Settings</h2>
+  <p class="note">Leave a row as it is when this printer should keep the current choice. Some choices depend on paper size; pick paper first. Saving does not print anything.</p>
+  <form method="post" action="/printers/{{ printer.id }}/job/create" id="job-settings">
+    <input type="hidden" name="source" value="{{ source }}">
+    <div class="choice-tools">
+      <label>Find a setting
+        <input type="search" id="setting-search" placeholder="Staple, fold, paper">
+      </label>
+    </div>
+    {% set active = namespace(id=choices.groups[0].id, found=false) %}
+    {% for group in choices.groups if not active.found %}
+      {% for feature in group.features if chosen.get(feature.name) and not active.found %}
+        {% set active.id = group.id %}
+        {% set active.found = true %}
+      {% endfor %}
+    {% endfor %}
+    <div class="tab-row setting-tabs" role="tablist" aria-label="Setting categories">
+      {% for group in choices.groups %}
+      <button class="tab {{ 'on' if group.id == active.id else '' }}" type="button" role="tab" data-group="{{ group.id }}" aria-selected="{{ 'true' if group.id == active.id else 'false' }}">{{ group.label }}</button>
+      {% endfor %}
+    </div>
+    <div id="setting-grid">
+      {% for group in choices.groups %}
+      <div class="choice-grid setting-panel" data-group="{{ group.id }}" {% if group.id != active.id %}hidden{% endif %}>
+        {% for feature in group.features %}
+        <label>{{ feature.display_name }}
+          <select name="choice">
+            <option value="">{{ "Leave as is (" ~ currents.get(feature.name, "") ~ ")" if currents.get(feature.name) else "Leave unchanged" }}</option>
+            {% for option in feature.options %}
+            <option value="{{ feature.name }}|{{ option.name }}" {{ 'selected' if chosen.get(feature.name) == option.name else '' }}>{{ option.display_name }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        {% endfor %}
+      </div>
+      {% endfor %}
+    </div>
+    <div class="job-actions">
+      <button class="btn" type="submit" formaction="/printers/{{ printer.id }}/job/update" formnovalidate><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v=52#check"/></svg>Save these settings</button>
+    </div>
+    <label>New printer name
+      <input name="queue_name" value="{{ queue_name }}" placeholder="Sunday bulletin" required>
+    </label>
+    <div class="job-actions">
+      <button class="btn quiet" type="submit"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v=52#copy"/></svg>Save as a new printer</button>
+    </div>
+  </form>
+</section>
+{% elif not load_error %}
+<section class="panel">
+  <p>Create the shared printer first. The driver file has to be on this computer before its settings can be read.</p>
+</section>
+{% endif %}
+<section class="panel">
+  <h2>Check it on paper</h2>
+  {% if source %}
+  <p>Print a test booklet (4 pages) on <strong>{{ source }}</strong>. The pages are labelled front cover, inside left, inside right, and back cover, so you can see the fold, the staple, and which side is up.</p>
+  <form method="post" action="/printers/{{ printer.id }}/job/sample" onsubmit='return confirm({{ ("Print a test booklet on " ~ source ~ "?")|tojson }})'>
+    <input type="hidden" name="source" value="{{ source }}">
+    <button class="btn quiet" type="submit"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v=52#page"/></svg>Print a test booklet (4 pages)</button>
+  </form>
+  {% else %}
+  <p>Choose a printer above before printing the booklet.</p>
+  {% endif %}
+</section>
+<p class="back"><a class="btn quiet" href="/printers/{{ printer.id }}"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v=52#back"/></svg>Back to this copier</a></p>
+<script>
+(function () {
+  var grid = document.getElementById("setting-grid");
+  var search = document.getElementById("setting-search");
+  var tabs = document.querySelectorAll(".setting-tabs .tab");
+  if (!grid || !tabs.length) return;
+  var current = "";
+  tabs.forEach(function (tab) {
+    if (tab.getAttribute("aria-selected") === "true") current = tab.getAttribute("data-group");
+  });
+  function apply() {
+    var query = search ? search.value.trim().toLowerCase() : "";
+    grid.querySelectorAll(".setting-panel").forEach(function (panel) {
+      var any = false;
+      panel.querySelectorAll("label").forEach(function (label) {
+        var match = !query || label.textContent.toLowerCase().indexOf(query) >= 0;
+        label.hidden = !match;
+        if (match) any = true;
+      });
+      panel.hidden = query ? !any : panel.getAttribute("data-group") !== current;
+    });
+    tabs.forEach(function (tab) {
+      var id = tab.getAttribute("data-group");
+      var on = query ? false : id === current;
+      tab.classList.toggle("on", on);
+      tab.setAttribute("aria-selected", on ? "true" : "false");
+    });
+  }
+  tabs.forEach(function (tab) {
+    tab.addEventListener("click", function () {
+      current = tab.getAttribute("data-group");
+      if (search) search.value = "";
+      apply();
+    });
+  });
+  if (search) search.addEventListener("input", apply);
+})();
+</script>
+{% endblock %}

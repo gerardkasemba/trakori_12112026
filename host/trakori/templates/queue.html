@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% block title %}Queue · TraKoRi{% endblock %}
+{% block content %}
+<section class="hero">
+  <div>
+    <p class="eyebrow">Print jobs</p>
+    <h1>Print queue</h1>
+    <p>Each copier has two lists. Ongoing is still printing or waiting. History is finished or canceled. Windows jobs appear first. Copier jobs fill in after that, and the lists refresh on their own. A long list shows 15 at a time.</p>
+  </div>
+</section>
+
+{% if notice %}<p class="flash {{ 'bad' if notice_bad else '' }}">{{ notice }}</p>{% endif %}
+
+{% include "queue_live.html" %}
+<script>
+var openTabs = {};
+function bindQueue(root) {
+  (root || document).querySelectorAll("[data-job-tabs]").forEach(function (box) {
+    if (box.dataset.tabsBound) return;
+    box.dataset.tabsBound = "1";
+    var id = box.getAttribute("data-copier") || "";
+    var saved = openTabs[id] || "ongoing";
+    function show(name) {
+      openTabs[id] = name;
+      box.querySelectorAll("[data-tab]").forEach(function (other) {
+        var on = other.getAttribute("data-tab") === name;
+        other.classList.toggle("on", on);
+        other.setAttribute("aria-selected", on ? "true" : "false");
+      });
+      box.querySelectorAll("[data-panel]").forEach(function (panel) {
+        panel.hidden = panel.getAttribute("data-panel") !== name;
+      });
+    }
+    box.querySelectorAll("[data-tab]").forEach(function (tab) {
+      tab.addEventListener("click", function () { show(tab.getAttribute("data-tab")); });
+    });
+    show(saved);
+  });
+  var JOB_PAGE = 15;
+  (root || document).querySelectorAll("table.jobs").forEach(function (table) {
+    if (table.dataset.pagedBound) return;
+    table.dataset.pagedBound = "1";
+    var body = table.tBodies[0];
+    if (!body) return;
+    var rows = Array.prototype.filter.call(body.rows, function (row) {
+      return !row.querySelector(".empty");
+    });
+    if (rows.length <= JOB_PAGE) {
+      body.classList.remove("paged");
+      return;
+    }
+    var page = 0;
+    var pages = Math.ceil(rows.length / JOB_PAGE);
+    var pager = document.createElement("p");
+    pager.className = "pager";
+    var prev = document.createElement("button");
+    prev.type = "button";
+    prev.className = "btn quiet";
+    prev.textContent = "Previous";
+    var label = document.createElement("span");
+    var next = document.createElement("button");
+    next.type = "button";
+    next.className = "btn quiet";
+    next.textContent = "Next";
+    pager.appendChild(prev);
+    pager.appendChild(label);
+    pager.appendChild(next);
+    table.insertAdjacentElement("afterend", pager);
+    function showPage() {
+      rows.forEach(function (row, index) {
+        row.hidden = index < page * JOB_PAGE || index >= (page + 1) * JOB_PAGE;
+      });
+      body.classList.remove("paged");
+      var start = page * JOB_PAGE + 1;
+      var end = Math.min(rows.length, (page + 1) * JOB_PAGE);
+      label.textContent = start + "\u2013" + end + " of " + rows.length;
+      prev.disabled = page === 0;
+      next.disabled = page >= pages - 1;
+    }
+    prev.addEventListener("click", function () {
+      if (page > 0) { page -= 1; showPage(); }
+    });
+    next.addEventListener("click", function () {
+      if (page < pages - 1) { page += 1; showPage(); }
+    });
+    showPage();
+  });
+}
+document.addEventListener("DOMContentLoaded", function () { bindQueue(document); });
+document.addEventListener("trakori:swap", function (event) {
+  var root = event.detail && event.detail.root;
+  bindQueue(root || document);
+});
+</script>
+{% endblock %}

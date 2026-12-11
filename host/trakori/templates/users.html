@@ -1,0 +1,242 @@
+{% extends "base.html" %}
+{% block title %}Users · TraKoRi{% endblock %}
+{% macro ico(name) -%}
+<svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v=69#{{ name }}"/></svg>
+{%- endmacro %}
+{% block content %}
+<section class="hero">
+  <div>
+    <p class="eyebrow">On this PC</p>
+    <h1>Users</h1>
+    {% if groups_on %}
+    <p>A user is a Windows account. One computer can have several users. Put a user in one or more groups. A group starts with no printers. Add one or more printers only when that group should have them.</p>
+    {% else %}
+    <p>A user is a Windows account. One computer can have several users. Groups are off, so every shared printer is available on this network.</p>
+    {% endif %}
+  </div>
+  {% if groups_on %}
+  <div class="functions guide">
+    <div class="fn"><span>1</span><b>Find the users</b><span>Each computer can have more than one account.</span></div>
+    <div class="fn"><span>2</span><b>Add them to groups</b><span>The same user can be in more than one group.</span></div>
+    <div class="fn"><span>3</span><b>Then add printers</b><span>Nothing is included until you add it.</span></div>
+  </div>
+  {% endif %}
+</section>
+{% if notice %}<p class="flash {{ 'bad' if notice_bad else '' }}">{{ notice }}</p>{% endif %}
+{% if not office %}
+<section class="panel">
+  <p>Open Users on the office PC. Another computer cannot change who receives a printer.</p>
+</section>
+{% else %}
+<section class="panel">
+  <div class="panel-head">
+    <h2 class="with-ico">{{ ico('user') }}Users</h2>
+    <form method="post" action="/users/scan"><button class="btn" type="submit">{{ ico('search') }}Look for users</button></form>
+  </div>
+  <p class="note">Look for users is a helper. It asks the computers on this network and says how many addresses answered and how many timed out. Windows usually refuses unless this PC is an administrator there, and a company or Microsoft 365 sign-in is not stored on that PC. Those accounts appear here when someone opens TraKoRi-Connect, including the domain, such as AzureAD\JohnSmith. A new name does not receive a printer until you add it to a group. A device with no accounts is left off the list. Administrator and Guest are skipped. A computer that is off stays here.</p>
+  <form class="inline-form" method="post" action="/users/computers">
+    <label>Windows user <input name="user" placeholder="alice" required></label>
+    <label>Computer <input name="name" placeholder="FRONT-DESK" required></label>
+    <label>Address, if you know it <input name="ip" placeholder="10.0.0.40"></label>
+    <button class="btn" type="submit">{{ ico('user') }}Add user</button>
+  </form>
+  {% if groups_on %}
+  {% set waiting = accounts | rejectattr('groups') | list %}
+  {% if waiting %}
+  <h3 class="with-ico">{{ ico('user') }}New, not in a group yet</h3>
+  <p class="note">These Windows accounts do not receive a printer yet. The name is what that computer sent. Check it, then add the account to a group.</p>
+  <ul class="people-list">
+    {% for account in waiting %}
+    <li class="person member">
+      <div class="identity">
+        {{ ico('user') }}
+        <div>
+          <strong>{{ account.name }}</strong>
+          <span class="meta">On {{ account.computer_name }}</span>
+        </div>
+      </div>
+      {% if groups %}
+      <form class="inline-form" method="post" action="/users/accounts/{{ account.id }}/group">
+        <label>Group
+          <select name="group" required>
+            <option value="">Choose</option>
+            {% for group in groups %}
+            <option value="{{ group.id }}">{{ group.name }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <button class="btn" type="submit">{{ ico('check') }}Add</button>
+      </form>
+      {% else %}
+      <span class="meta">Add a group first.</span>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  {% endif %}
+  {% if computers %}
+  <div class="directory">
+    {% for computer in computers %}
+    <article class="machine">
+      <div class="panel-head">
+        <div class="identity">
+          {{ ico('pc') }}
+          <div>
+            <h3>{{ computer.name }}</h3>
+            <p class="note">{% if computer.ip_address and computer.ip_address != computer.name %}{{ computer.ip_address }} · {% endif %}{{ computer.seen or "Not seen yet" }}</p>
+          </div>
+        </div>
+        <form method="post" action="/users/computers/{{ computer.id }}/remove" onsubmit='return confirm({{ ("Remove " ~ computer.name ~ " and its users?")|tojson }})'>
+          <button class="btn quiet" type="submit">{{ ico('trash') }}Remove</button>
+        </form>
+      </div>
+      {% if computer.accounts %}
+      <ul class="people-list">
+        {% for account in computer.accounts %}
+        <li class="person member">
+          <div class="identity">
+            {{ ico('user') }}
+            <div>
+              <strong>{{ account.name }}</strong>
+              <span class="meta">{% if account.groups %}Groups: {{ account.groups|join(', ') }}{% else %}Not in a group{% endif %}</span>
+              {% if account.drivers %}<span class="meta">Printers: {{ account.drivers|join(', ') }}</span>{% endif %}
+            </div>
+          </div>
+          <form method="post" action="/users/accounts/{{ account.id }}/remove" onsubmit='return confirm({{ ("Remove " ~ account.name ~ " on " ~ computer.name ~ "?")|tojson }})'>
+            <button class="btn quiet" type="submit">{{ ico('trash') }}Remove</button>
+          </form>
+        </li>
+        {% endfor %}
+      </ul>
+      {% elif computer.accounts_seen %}
+      <p class="note">No Windows accounts were listed. Administrator and Guest are skipped. The same account name on another computer is a different user.</p>
+      {% else %}
+      <p class="note">This computer did not share its user list. Type the Windows account above. One computer can have several users.</p>
+      {% endif %}
+    </article>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="note">No computers yet. Look for users, or add a Windows account.</p>
+  {% endif %}
+</section>
+<section class="panel">
+  <div class="panel-head">
+    <h2 class="with-ico">{{ ico('group') }}Groups</h2>
+    <form method="post" action="/users/groups/activation">
+      {% if groups_on %}
+      <input type="hidden" name="enabled" value="0">
+      <button class="btn quiet" type="submit">{{ ico('group') }}Turn groups off</button>
+      {% else %}
+      <input type="hidden" name="enabled" value="1">
+      <button class="btn" type="submit">{{ ico('check') }}Turn groups on</button>
+      {% endif %}
+    </form>
+  </div>
+  {% if groups_on %}
+  <p class="note">Groups are on. A Windows account only receives the printers in its groups. A new group has no users and no printers. Add the people first, then add each printer you want them to have.</p>
+  {% else %}
+  <p class="note">Groups are off. Every shared printer is available to every Windows account on this network. You can set groups up now. They take effect when you turn groups on.</p>
+  {% endif %}
+  <form class="inline-form" method="post" action="/users/groups">
+    <label>New group <input name="name" placeholder="Front office" required></label>
+    <button class="btn" type="submit">{{ ico('group') }}Add group</button>
+  </form>
+  {% if groups %}
+  <div class="group-board">
+    {% for group in groups %}
+    <article class="group">
+      <div class="panel-head">
+        <h3 class="with-ico">{{ ico('group') }}{{ group.name }}</h3>
+        <form method="post" action="/users/groups/{{ group.id }}/remove" onsubmit='return confirm({{ ("Remove the group " ~ group.name ~ "?")|tojson }})'>
+          <button class="btn quiet" type="submit">{{ ico('trash') }}Remove</button>
+        </form>
+      </div>
+      <div class="group-cols">
+        <div>
+          <h4 class="with-ico">{{ ico('user') }}Users</h4>
+          {% if group.members %}
+          <ul class="people-list">
+            {% for member in group.members %}
+            <li class="person member">
+              <div class="identity">
+                {{ ico('user') }}
+                <div>
+                  <strong>{{ member.name }}</strong>
+                  <span class="meta">On {{ member.computer_name }}{% if member.groups|length > 1 %} · Also in {{ member.groups|reject('equalto', group.name)|join(', ') }}{% endif %}</span>
+                </div>
+              </div>
+              <form method="post" action="/users/groups/{{ group.id }}/members/{{ member.id }}/remove">
+                <button class="btn quiet" type="submit">{{ ico('trash') }}Remove</button>
+              </form>
+            </li>
+            {% endfor %}
+          </ul>
+          {% else %}
+          <p class="note">No users in this group yet.</p>
+          {% endif %}
+          {% set outsiders = accounts|rejectattr('id', 'in', group.member_ids)|list %}
+          {% if outsiders %}
+          <form class="inline-form" method="post" action="/users/groups/{{ group.id }}/members">
+            <label>Add a user
+              <select name="account" required>
+                <option value="">Choose</option>
+                {% for account in outsiders %}
+                <option value="{{ account.id }}">{{ account.name }} · {{ account.computer_name }}{% if account.groups %} · {{ account.groups|join(', ') }}{% endif %}</option>
+                {% endfor %}
+              </select>
+            </label>
+            <button class="btn" type="submit">{{ ico('check') }}Add</button>
+          </form>
+          {% endif %}
+        </div>
+        <div>
+          <h4 class="with-ico">{{ ico('copier') }}Printers</h4>
+          {% if group.assigned %}
+          <ul class="people-list">
+            {% for share in group.assigned %}
+            <li class="person member">
+              <div class="identity">
+                {{ ico('copier') }}
+                <div>
+                  <strong>{{ share.share }}</strong>
+                  <span class="meta">{{ share.copier }}</span>
+                </div>
+              </div>
+              <form method="post" action="/users/groups/{{ group.id }}/drivers/remove">
+                <input type="hidden" name="share" value="{{ share.share }}">
+                <button class="btn quiet" type="submit">{{ ico('trash') }}Remove</button>
+              </form>
+            </li>
+            {% endfor %}
+          </ul>
+          {% else %}
+          <p class="note">No printers yet.</p>
+          {% endif %}
+          {% if group.open_shares %}
+          <form class="inline-form" method="post" action="/users/groups/{{ group.id }}/drivers/add">
+            <label>Add a printer
+              <select name="share" required>
+                <option value="">Choose</option>
+                {% for share in group.open_shares %}
+                <option value="{{ share.share }}">{{ share.share }}</option>
+                {% endfor %}
+              </select>
+            </label>
+            <button class="btn" type="submit">{{ ico('copier') }}Add</button>
+          </form>
+          {% elif not shares %}
+          <p class="note">No shared printer on this PC yet. Create the shared printer first.</p>
+          {% endif %}
+        </div>
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="note">No groups yet. Add one. It will not include a printer.</p>
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

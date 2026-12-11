@@ -1,0 +1,116 @@
+# TraKoRi
+
+TraKoRi keeps office copiers printing and scanning from one office PC, and lets the copier
+dealer watch every client's copiers from the cloud.
+
+```
+trakori/
+├── web/          Next.js app on Vercel: website, dealer sign-up, dealer dashboard, host API
+├── supabase/     Database: migrations, plus SQL tests for the access rules
+├── host/         The TraKoRi host that runs on the office PC (Windows, Mac, Linux)
+├── brand/        Logo files
+└── .github/      Tests on every push: host on Windows, web build, database rules
+```
+
+Only `web/` runs on Vercel. The host has to run inside each office, next to the copiers, so it
+is built into an installer (`host/installer/build.ps1`) and published as a download.
+
+## How a dealer connects a client
+
+1. The dealer applies at `/join`, confirms the email, and TraKoRi approves the account at `/admin`.
+2. The dealer adds a client in the dashboard and gets a one-time **access code** (`TK-XXXX-XXXX-XXXX`).
+   It is shown once, works once, and expires after 30 days. The dealer can make a new one at any time.
+3. At the client, someone opens TraKoRi on the office PC, goes to **Settings › Dealer connection**,
+   enters the code and chooses **Connect**.
+4. The office PC trades the code for its own secret token and checks in every 15 minutes.
+   The dealer sees the copiers, page counts, toner, paper, alerts, service codes, the security check
+   and the forecasts.
+5. Either side can end it: the dealer with **Disconnect this PC**, the office with **Disconnect**.
+
+A check-in sends device facts only: copier model, serial, address, status, counters, supplies,
+alerts and forecasts. It never sends documents, scans, people's names or saved passwords.
+Printing never depends on the connection.
+
+## Deploy
+
+### 1. Supabase
+
+1. Create a project (Pro plan for real customers; free projects pause after a week idle).
+2. Run `supabase/migrations/20261211000000_dealer_cloud.sql`: paste it in the SQL editor, or use
+   `supabase link` and `supabase db push`.
+3. **Authentication › URL configuration**: Site URL = your Vercel address
+   (for example `https://trakori.vercel.app`); add `https://YOUR-DOMAIN/auth/confirm` to the
+   redirect URLs.
+4. **Authentication › Email templates** (recommended, so links work in any browser):
+   in *Confirm signup* use
+   `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=email&next=/dashboard`
+   and in *Reset password* use
+   `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=recovery&next=/auth/update-password`.
+5. Make yourself a TraKoRi admin, after signing up once:
+   ```sql
+   insert into public.platform_admins (user_id)
+   select id from auth.users where email = 'you@trakori.com';
+   ```
+6. Optional: keep 90 days of check-ins with a daily `select public.prune_check_ins();`
+   (Database › Cron).
+
+### 2. Vercel
+
+1. Import this repository. Set **Root Directory** to `web`. The framework is detected as Next.js.
+2. Add the environment variables from `web/.env.example`:
+
+   | Variable | Where it comes from |
+   |---|---|
+   | `NEXT_PUBLIC_SUPABASE_URL` | Supabase › Project Settings › API |
+   | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Same page, the anon / publishable key |
+   | `SUPABASE_SERVICE_ROLE_KEY` | Same page, the service role / secret key. Server only |
+   | `ACCESS_CODE_PEPPER` | `openssl rand -base64 48`. Never change it after launch |
+   | `NEXT_PUBLIC_SITE_URL` | Your Vercel address |
+   | `NEXT_PUBLIC_DOWNLOAD_WINDOWS_URL` | Where `TraKoRi-Host-Setup.exe` is published |
+   | `NEXT_PUBLIC_DOWNLOAD_UNIX_URL` | Where `TraKoRi-Host.zip` is published |
+
+3. Deploy.
+
+### 3. Installers
+
+Publish `TraKoRi-Host-Setup.exe` and `TraKoRi-Host.zip` as GitHub release files (or Supabase
+Storage) and point the two download variables at them. They are not committed to the repository.
+
+### 4. Point the host at your cloud
+
+`host/trakori/cloud.py` has `DEFAULT_URL = "https://trakori.vercel.app"`. Set it to your real
+address **before building the installer**. For testing, `TRAKORI_CLOUD_URL` overrides it
+(`http://localhost:3000` is allowed; anything else must be `https://`).
+
+## Develop
+
+```bash
+# Web
+cd web
+cp .env.example .env.local        # fill in a Supabase project
+npm install
+npm run dev                       # http://localhost:3000
+npm test && npm run typecheck && npm run build
+
+# Database access rules (needs a local Postgres 16)
+createdb t
+psql -d t -f supabase/tests/supabase_stub.sql
+psql -d t -f supabase/migrations/20261211000000_dealer_cloud.sql
+psql -d t -f supabase/tests/rls_test.sql      # prints ALL CHECKS PASSED
+
+# Host
+cd host
+python -m venv .venv && .venv/bin/pip install -r requirements.txt
+TRAKORI_SIMULATE=1 python -m unittest tests.test_trakori tests.test_units tests.test_cloud
+```
+
+## Security notes
+
+- Dealers only ever read their own rows: Row Level Security on every table, checked by
+  `supabase/tests/rls_test.sql`.
+- Office PCs never talk to the database. They call `/api/host/*`, which uses the service role
+  through three database functions (`pair_host`, `host_check_in`, `host_unpair`).
+- Access codes and host tokens are stored only as keyed hashes (HMAC with `ACCESS_CODE_PEPPER`), in
+  tables no signed-in user can read.
+- A pending or suspended dealer cannot add clients; a suspended dealer's offices stop reporting
+  but keep printing.

@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}Activity · TraKoRi{% endblock %}
+{% block content %}
+<section class="hero">
+  <div>
+    <p class="eyebrow">On this PC</p>
+    <h1>Activity</h1>
+    <p>What this computer has done. The newest lines are first. TraKoRi keeps the latest 2,000 lines, 40 at a time.</p>
+  </div>
+</section>
+<section class="panel">
+  {% if events %}
+  <div class="panel-head">
+    <h2>{{ start }}–{{ end }} of {{ total }}</h2>
+    <a href="/">Back to copiers</a>
+  </div>
+  <ul class="activity full">
+    {% for e in events %}
+    <li class="{{ 'error' if e.level == 'error' else '' }}">
+      <time>{{ e.when }}</time>
+      {% if e.long %}
+      <details>
+        <summary>{{ e.preview }}</summary>
+        <p>{{ e.message }}</p>
+      </details>
+      {% else %}
+      <span class="msg">{{ e.message }}</span>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% if pages > 1 %}
+  <p class="pager">
+    {% if page > 1 %}<a class="btn quiet" href="/activity?page={{ page - 1 }}">Newer</a>{% endif %}
+    <span>Page {{ page }} of {{ pages }}</span>
+    {% if page < pages %}<a class="btn quiet" href="/activity?page={{ page + 1 }}">Older</a>{% endif %}
+  </p>
+  {% endif %}
+  {% else %}
+  <p>No activity yet.</p>
+  {% endif %}
+</section>
+{% endblock %}

@@ -1,0 +1,8 @@
+[Unit]
+Description=Apply a TrakoRi software update
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/trakori-apply-update
+TimeoutStartSec=30min

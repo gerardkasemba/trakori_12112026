@@ -1,0 +1,43 @@
+{% extends 'base.html' %}
+{% block title %}Printers{% endblock %}
+{% block content %}
+{% if printers %}
+  <div class="pagehead">
+    <div>
+      <h1>Printers</h1>
+      {% set ready = printers | selectattr('health', 'in', ['ready', 'warning']) | list | length %}
+      <p class="muted">{{ ready }} of {{ printers | length }} online. Computers on this network find them by these names.</p>
+    </div>
+    <a class="btn secondary" href="{{ url_for('add') }}">Add printers</a>
+  </div>
+  <div id="printers" aria-live="polite">{% include '_printer_list.html' %}</div>
+  {% if alerts %}
+  <section class="sheet">
+    <h2>Recent alerts</h2>
+    <ul class="events">
+      {% for e in alerts %}<li><time>{{ ago(e.ts) }}</time><span class="{{ e.level }}">{{ e.message }}</span></li>{% endfor %}
+    </ul>
+    <p class="small" style="margin: 0.75rem 0 0"><a href="{{ url_for('activity') }}">See all activity</a></p>
+  </section>
+  {% endif %}
+{% else %}
+  <section class="sheet empty">
+    <h2>No printers yet</h2>
+    <p class="muted">Find the copiers on this network and give each one a name. Windows, Mac, iPhone, and iPad then find that name without a manufacturer driver.</p>
+    <a class="btn" href="{{ url_for('add') }}">Find printers</a>
+  </section>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+{% if printers %}
+<script>
+  // Keep printer health current without reloading the page.
+  setInterval(async () => {
+    try {
+      const r = await fetch('{{ url_for("printers_fragment") }}');
+      if (r.ok && !r.redirected) document.getElementById('printers').innerHTML = await r.text();
+    } catch (e) {}
+  }, 20000);
+</script>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}TraKoRi{% endblock %}</title>
+<link rel="icon" href="/static/trakori-app-icon.svg" type="image/svg+xml">
+{% block head %}{% endblock %}
+<link rel="stylesheet" href="/static/style.css?v=78">
+<script>document.documentElement.classList.add("js")</script>
+<script src="/static/htmx.min.js?v=71"></script>
+</head>
+{% set path = request.url.path %}
+{% set signing_in = path == '/scans/unlock' or path == '/setup' or path.startswith('/recover') %}
+<body class="{{ 'gate' if signing_in else ('guest' if guest else '') }}">
+{% if signing_in %}
+<div class="gate-brand">
+  <img class="welcome-logo" src="/static/trakori-logo.svg" alt="TraKoRi">
+</div>
+{% elif guest %}
+<div class="topbar">
+  <a class="mark" href="/install">
+    <img class="brand-logo" src="/static/trakori-logo-light-on-dark.svg" alt="TraKoRi">
+  </a>
+</div>
+{% elif not signing_in %}
+<div class="topbar">
+  <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="office-nav">
+    <svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+    Menu
+  </button>
+  <a class="mark" href="/">
+    <img class="brand-logo" src="/static/trakori-logo-light-on-dark.svg" alt="TraKoRi">
+  </a>
+</div>
+<div class="nav-backdrop" hidden></div>
+<header class="sidebar" id="office-nav">
+  <button class="menu-close" type="button">Close</button>
+  <a class="mark" href="/">
+    <img class="brand-logo" src="/static/trakori-logo-light-on-dark.svg" alt="TraKoRi">
+  </a>
+  <div class="here">
+    <span class="dot" aria-hidden="true"></span>
+    <div>
+      <strong>This computer</strong>
+      <span>{{ status.host_name }}</span>
+      <span>localhost:{{ status.port }}</span>
+    </div>
+  </div>
+  <nav>
+    <p>On this PC</p>
+    <a href="/" class="{{ 'active' if path == '/' or path.startswith('/printers') else '' }}">
+      <svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v=52#copier"/></svg>
+      <span>Copiers</span>
+    </a>
+    <a href="/queue" class="{{ 'active' if path.startswith('/queue') else '' }}">
+      <svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v=52#queue"/></svg>
+      <span>Queue</span>
+    </a>
+    <a href="/discovery" class="{{ 'active' if path.startswith('/discovery') else '' }}">
+      <svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v=52#search"/></svg>
+      <span>Find copiers</span>
+    </a>
+    <a href="/users" class="{{ 'active' if path.startswith('/users') else '' }}">
+      <svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v=52#pc"/></svg>
+      <span>Users</span>
+    </a>
+    <a href="/settings/account" class="{{ 'active' if path.startswith('/settings/account') else '' }}">
+      <svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v=55#user"/></svg>
+      <span>Account</span>
+    </a>
+    <a href="/settings/dealer" class="{{ 'active' if path.startswith('/settings/dealer') else '' }}">
+      <svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v=52#group"/></svg>
+      <span>Dealer connection</span>
+    </a>
+    <a href="/settings/ai" class="{{ 'active' if path.startswith('/settings/ai') else '' }}">
+      <svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v=52#key"/></svg>
+      <span>AI connection</span>
+    </a>
+    <p>People</p>
+    <a href="/scans" class="{{ 'active' if path.startswith('/scans') else '' }}">
+      <svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v=52#scan"/></svg>
+      <span>Scans</span>
+    </a>
+    <a href="/address-book" class="{{ 'active' if path.startswith('/address-book') else '' }}">
+      <svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v=52#book"/></svg>
+      <span>Address book</span>
+    </a>
+    <p>Other devices</p>
+    <a href="/install" class="{{ 'active' if path.startswith('/install') else '' }}">
+      <svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v=52#download"/></svg>
+      <span>Add printer</span>
+    </a>
+  </nav>
+  <div class="lan">
+    {% if session_name %}
+    <div class="session">
+      <p>Signed in</p>
+      <strong>{{ session_name }}</strong>
+    </div>
+    <div class="session-actions">
+      <a class="btn quiet" href="/settings/account"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v=55#user"/></svg>Account settings</a>
+      <form method="post" action="/sign-out" class="sign-out">
+        <button class="btn quiet" type="submit"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v=52#key"/></svg>Sign out</button>
+      </form>
+    </div>
+    {% endif %}
+    {% if admin_local_only %}
+    <p>This site stays on this PC.<br>Other computers use TraKoRi-Connect.</p>
+    {% else %}
+    <p>Other devices open<br><strong>http://{{ status.host_name }}:{{ status.port }}</strong></p>
+    {% endif %}
+  </div>
+</header>
+{% endif %}
+<main>
+{% block content %}{% endblock %}
+</main>
+<script>
+(function () {
+  var toggle = document.querySelector(".menu-toggle");
+  var sidebar = document.querySelector(".sidebar");
+  var backdrop = document.querySelector(".nav-backdrop");
+  var closer = document.querySelector(".menu-close");
+  if (!toggle || !sidebar) return;
+  var narrow = window.matchMedia("(max-width: 860px)");
+  function setOpen(open) {
+    var show = open && narrow.matches;
+    document.body.classList.toggle("nav-open", show);
+    toggle.setAttribute("aria-expanded", show ? "true" : "false");
+    if (narrow.matches) sidebar.setAttribute("aria-hidden", show ? "false" : "true");
+    else sidebar.removeAttribute("aria-hidden");
+    if (backdrop) backdrop.hidden = !show;
+  }
+  toggle.addEventListener("click", function () {
+    var open = !document.body.classList.contains("nav-open");
+    setOpen(open);
+    if (open && closer) closer.focus();
+  });
+  if (closer) closer.addEventListener("click", function () { setOpen(false); toggle.focus(); });
+  if (backdrop) backdrop.addEventListener("click", function () { setOpen(false); });
+  sidebar.querySelectorAll("a").forEach(function (link) {
+    link.addEventListener("click", function () { setOpen(false); });
+  });
+  document.addEventListener("keydown", function (event) {
+    if (event.key === "Escape") setOpen(false);
+  });
+  if (narrow.addEventListener) narrow.addEventListener("change", function () { setOpen(false); });
+  setOpen(false);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Recovery code · TraKoRi{% endblock %}
+{% block content %}
+<section class="hero">
+  <div>
+    <p class="eyebrow">Write this down</p>
+    <h1>Recovery code</h1>
+    <p>This code is shown once. Keep it somewhere only the office admin can open. It is how a forgotten password is replaced from another computer.</p>
+  </div>
+</section>
+<section class="panel">
+  <p class="recovery-code">{{ code }}</p>
+  <p class="form-actions"><a class="btn" href="{{ next }}">Continue</a></p>
+</section>
+{% endblock %}

@@ -1,0 +1,36 @@
+# Host (Python)
+host/.venv/
+host/venv/
+host/build/
+host/dist/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+
+# Web (Next.js)
+web/node_modules/
+web/.next/
+web/out/
+web/next-env.d.ts
+web/*.tsbuildinfo
+.vercel
+
+# Installers are published as release downloads, not committed
+*.exe
+host/website/
+web/public/downloads/
+
+# Secrets
+.env
+.env.*
+!.env.example
+supabase/.temp/
+
+# OS
+.DS_Store
+Thumbs.db
+Desktop.ini
+*.log

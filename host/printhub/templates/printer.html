@@ -1,0 +1,109 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import health_text, toner_class, print_setup %}
+{% block title %}{{ p.name }}{% endblock %}
+{% block content %}
+<ul class="printer-list">
+  <li class="printer {{ p.health }}">
+    <div>
+      <h1 class="printer-name">{{ p.name }}</h1>
+      <div class="device-line"><strong>{{ p.make_model or 'Unknown device' }}</strong> at {{ p.host }}{% if p.location %}, {{ p.location }}{% endif %}</div>
+    </div>
+    <div class="printer-side">
+      <span class="health {{ p.health }}">{{ health_text(p) }}</span>
+      <span class="small muted">Checked {{ ago(p.last_seen) }}</span>
+    </div>
+    {% if p.problems %}<ul class="problems">{% for x in p.problems %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+  </li>
+</ul>
+
+<section class="sheet">
+  <div class="actions">
+    <form method="post" action="{{ url_for('printer_test', pid=p.id) }}"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn" type="submit" data-busy="Sending…">Print test page</button></form>
+    <form method="post" action="{{ url_for('printer_check', pid=p.id) }}"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn secondary" type="submit" data-busy="Checking…">Check now</button></form>
+    <a class="btn secondary" href="{{ url_for('replace', pid=p.id) }}">Replace device</a>
+  </div>
+  {% if p.health == 'offline' %}
+    <p class="small muted" style="margin: 1rem 0 0">TrakoRi keeps jobs waiting and looks for this printer on the network every few minutes. If its address changed, TrakoRi reconnects automatically.</p>
+  {% endif %}
+</section>
+
+{% set supplies = (p.status or {}).get('supplies', []) %}
+{% if supplies %}
+<section class="sheet">
+  <h2>Supplies</h2>
+  <p class="hint">These levels are what the copier reports. Some copiers report them wrong.</p>
+  <table class="toner-table">
+    {% for s in supplies %}
+    <tr>
+      <td>{{ s.name }}</td>
+      <td>{% if s.level is not none %}<div class="toner-track"><span class="{{ toner_class(s) }}" style="width: {{ s.level }}%"></span></div>{% endif %}</td>
+      <td class="{{ 'low' if s.level is not none and s.level <= 15 }}">{{ (s.level ~ '%') if s.level is not none else 'Unknown' }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+</section>
+{% endif %}
+
+<section class="sheet">
+  <div class="sheet-section">
+    <h2>Name and location</h2>
+    <form method="post" action="{{ url_for('printer_details', pid=p.id) }}" class="stack" style="margin-top: 0.75rem">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      <div><label for="name">Name employees see</label><input id="name" type="text" name="name" value="{{ p.name }}" maxlength="60" required>
+        <span class="hint">Computers added earlier keep working after a rename.</span></div>
+      <div><label for="loc">Location</label><input id="loc" type="text" name="location" value="{{ p.location }}" maxlength="80"></div>
+      <div><button class="btn secondary" type="submit">Save</button></div>
+    </form>
+  </div>
+  <div class="sheet-section">
+    <h2>Connection and driver</h2>
+    <p class="muted small">Prints over {{ p.protocol_label }} using {{ p.driver_label }}.</p>
+    {% if p.driver_missing %}
+      <p class="note"><strong>This driver needs extra manufacturer software:</strong> {{ p.driver_missing | join(', ') }}. Jobs may fail until it's installed on the hub. Pick a version that isn't marked, or install the manufacturer's Linux package (see the README).</p>
+    {% endif %}
+    <form method="post" action="{{ url_for('printer_setup', pid=p.id) }}" enctype="multipart/form-data" class="stack">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      {{ print_setup(dev, setup, library) }}
+      <div><button class="btn secondary" type="submit" data-busy="Applying…">Apply changes</button></div>
+    </form>
+  </div>
+</section>
+
+<section class="sheet">
+  <h2>Print queue</h2>
+  {% if jobs %}
+    <p>{{ jobs | length }} job{{ '' if jobs | length == 1 else 's' }} waiting.</p>
+    <form method="post" action="{{ url_for('printer_clear', pid=p.id) }}" data-confirm="Delete all waiting jobs for {{ p.name }}?"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn secondary small" type="submit">Clear waiting jobs</button></form>
+  {% else %}
+    <p class="muted" style="margin:0">Nothing waiting.</p>
+  {% endif %}
+</section>
+
+<section class="sheet">
+  <h2>Technical details</h2>
+  <dl class="facts small" style="margin-top: 0.75rem">
+    <dt>Print queue</dt><dd>{{ p.queue }}</dd>
+    <dt>Computers connect to</dt><dd><span class="url">{{ p.share_url }}</span>{% if p.client_mode == 'full' %} <span class="hint">Manufacturer driver on the computer, forwarded unchanged.</span>{% endif %}</dd>
+    {% if p.pages is not none %}<dt>Pages printed</dt><dd>{{ '{:,}'.format(p.pages) }} <span class="hint">Reported by the copier.</span></dd>{% endif %}
+    <dt>TrakoRi sends to</dt><dd><span class="url">{{ p.uri }}</span></dd>
+    {% if p.ipp_port and p.protocol not in ('ipp', 'ipps') %}<dt>Status from</dt><dd>IPP on port {{ p.ipp_port }}</dd>{% endif %}
+    {% if p.serial %}<dt>Serial</dt><dd>{{ p.serial }}</dd>{% endif %}
+    {% if p.uuid %}<dt>Device ID</dt><dd>{{ p.uuid }}</dd>{% endif %}
+    {% if p.mac %}<dt>MAC</dt><dd>{{ p.mac }}</dd>{% endif %}
+    {% if (p.status or {}).get('message') %}<dt>Printer says</dt><dd>{{ p.status.message }}</dd>{% endif %}
+  </dl>
+</section>
+
+{% if events %}
+<section class="sheet">
+  <h2>History</h2>
+  <ul class="events">{% for e in events %}<li><time>{{ ago(e.ts) }}</time><span class="{{ e.level }}">{{ e.message }}</span></li>{% endfor %}</ul>
+</section>
+{% endif %}
+
+<section class="sheet">
+  <h2>Remove printer</h2>
+  <p class="muted small">Computers that use {{ p.name }} will show it as offline until you remove it from them.</p>
+  <form method="post" action="{{ url_for('printer_remove', pid=p.id) }}" data-confirm="Remove {{ p.name }} from TrakoRi?"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn danger" type="submit">Remove {{ p.name }}</button></form>
+</section>
+{% endblock %}

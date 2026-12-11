@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Driver not saved · TraKoRi{% endblock %}
+{% block content %}
+<section class="hero">
+  <div class="result bad" role="alert">
+    <div class="result-badge" aria-hidden="true">
+      <svg class="result-draw" viewBox="0 0 52 52">
+        <circle class="ring" cx="26" cy="26" r="24" fill="none" stroke="currentColor" stroke-width="2.5"/>
+        <path class="mark" d="M18 18l16 16M34 18L18 34" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
+      </svg>
+    </div>
+    <div>
+      <p class="eyebrow">Windows driver</p>
+      <h1>That driver was not saved</h1>
+      <p class="result-message">{{ message }}</p>
+    </div>
+  </div>
+</section>
+<section class="panel">
+  <p><a class="btn" href="/">Back to copiers</a></p>
+</section>
+{% endblock %}

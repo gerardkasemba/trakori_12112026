@@ -1,0 +1,31 @@
+{% extends 'base.html' %}
+{% block title %}Clients{% endblock %}
+{% block content %}
+<div class="pagehead"><div><h1>Clients</h1><p class="muted">People print without installing a manufacturer driver. The hub holds the driver.</p></div></div>
+{% if not printers %}
+  <section class="sheet empty"><h2>Add a copier first</h2><p class="muted">After a copier is on this hub, computers on the same network can find it.</p><a class="btn" href="{{ url_for('add') }}">Find printers</a></section>
+{% else %}
+<section class="sheet">
+  <h2>Windows</h2>
+  <ol class="steps">
+    <li>Open Settings, then Bluetooth &amp; devices, then Printers &amp; scanners.</li>
+    <li>Choose <strong>Add device</strong>.</li>
+    <li>Choose the name from this hub, such as {{ printers[0].name }}, then choose Add.</li>
+  </ol>
+  <p class="muted" style="margin:0">Windows uses the driver package saved on this hub for that brand: the .inf, .cat, and .dll files listed on Drivers. Finishing, trays, and job accounting are the ones that package provides.</p>
+</section>
+<section class="sheet">
+  <h2>Mac, iPhone, and iPad</h2>
+  <p style="margin:0">The printer appears in the print dialog and under Add Printer. Choose the name from this hub. AirPrint uses the hub, so no vendor software is installed on the device.</p>
+</section>
+<section class="sheet">
+  <h2>Printers they will see</h2>
+  <dl class="facts small">
+    {% for p in printers %}
+      <dt>{{ p.name }}</dt>
+      <dd>{{ p.host }}{% if p.location %} · {{ p.location }}{% endif %} · {{ p.driver_label }}</dd>
+    {% endfor %}
+  </dl>
+</section>
+{% endif %}
+{% endblock %}

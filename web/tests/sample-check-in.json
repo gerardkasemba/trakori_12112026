@@ -1,0 +1,170 @@
+{
+ "host": {
+  "computer_name": "vm",
+  "version": "1.0.0",
+  "platform": "linux"
+ },
+ "copiers": [
+  {
+   "local_id": "hp-e87740-cn123",
+   "serial_number": "CN123",
+   "brand": "HP",
+   "model": "E87740",
+   "ip_address": "10.0.0.40",
+   "mac_address": "aa:bb:cc:dd:ee:ff",
+   "share_name": "Front Copier",
+   "status": "Ready",
+   "total_pages": 120000,
+   "needs_action": true,
+   "in_service": "2023-02-01",
+   "lease_end": "2027-01-31",
+   "supplies": {
+    "black_toner": 9,
+    "cyan_toner": null,
+    "unit_drum": 62
+   },
+   "monitor": {
+    "read_at": 1796900000.0,
+    "meters": [
+     {
+      "label": "Total",
+      "pages": 120000
+     },
+     {
+      "label": "Counter 2",
+      "pages": 40000
+     }
+    ],
+    "alerts": [
+     {
+      "severity": "critical",
+      "text": "Paper jam"
+     }
+    ],
+    "history": [
+     {
+      "severity": "warning",
+      "text": "Tray 2 empty",
+      "at": 1796800000.0
+     }
+    ],
+    "paper": [
+     {
+      "name": "Tray 1",
+      "label": "Tray 1",
+      "percent": 40
+     }
+    ],
+    "codes": [
+     "SC542"
+    ],
+    "firmware": "2509A",
+    "uptime": "3 days",
+    "restarts": 1,
+    "security": [
+     "SNMP still answers to public."
+    ],
+    "scans": {
+     "today": 0,
+     "failed": 0,
+     "oldest": ""
+    },
+    "forecast": []
+   },
+   "prediction": {
+    "history": "No daily reading yet. TraKoRi keeps one reading a day from the copier's own counter.",
+    "toner": [
+     {
+      "text": "Black toner is at 9%. Days left wait until the level has been falling for about two weeks.",
+      "act": false
+     },
+     {
+      "text": "Cyan toner is at 4000%. Days left wait until the level has been falling for about two weeks.",
+      "act": false
+     }
+    ],
+    "parts": [
+     {
+      "text": "Drum is at 62%. Enter its rated page life to turn that into days.",
+      "act": false
+     }
+    ],
+    "life": {
+     "text": "120,000 pages so far. Enter the rated lifetime from the spec sheet.",
+     "act": false
+    },
+    "size": {
+     "text": "Enter the recommended monthly volume from the spec sheet.",
+     "act": false
+    },
+    "lease": {
+     "text": "The lease ends Jan 31, 2027. That is close enough to start a replacement conversation.",
+     "act": true
+    },
+    "reliability": "Jams, service codes, and restarts are stored with each day's reading. A warning against this copier's own usual rate comes later, once that usual rate exists. Nothing here says a part is about to fail."
+   }
+  },
+  {
+   "local_id": "ricoh-im-c6010-r9",
+   "serial_number": "",
+   "brand": "Ricoh",
+   "model": "IM C6010",
+   "ip_address": "",
+   "mac_address": "",
+   "share_name": "",
+   "status": "OFFLINE",
+   "total_pages": null,
+   "needs_action": false,
+   "in_service": "",
+   "lease_end": "",
+   "supplies": {},
+   "monitor": {
+    "meters": [],
+    "alerts": [],
+    "history": [],
+    "paper": [],
+    "codes": [],
+    "firmware": "",
+    "uptime": "",
+    "restarts": 0,
+    "security": [
+     "Not checked yet."
+    ],
+    "scans": {
+     "today": 0,
+     "failed": 0,
+     "oldest": ""
+    },
+    "forecast": []
+   },
+   "prediction": {
+    "history": "No daily reading yet. TraKoRi keeps one reading a day from the copier's own counter.",
+    "toner": [
+     {
+      "text": "No toner level yet.",
+      "act": false
+     }
+    ],
+    "parts": [
+     {
+      "text": "No drum, fuser, belt, or waste-box level yet.",
+      "act": false
+     }
+    ],
+    "life": {
+     "text": "No meter reading yet, so life used cannot be worked out.",
+     "act": false
+    },
+    "size": {
+     "text": "Enter the recommended monthly volume from the spec sheet.",
+     "act": false
+    },
+    "lease": {
+     "text": "No lease end date yet.",
+     "act": false
+    },
+    "reliability": "Jams, service codes, and restarts are stored with each day's reading. A warning against this copier's own usual rate comes later, once that usual rate exists. Nothing here says a part is about to fail."
+   }
+  }
+ ]
+}

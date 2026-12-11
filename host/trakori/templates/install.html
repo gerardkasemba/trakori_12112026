@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block title %}Add a printer · TraKoRi{% endblock %}
+{% block content %}
+{% if notice %}<p class="flash">{{ notice }}</p>{% endif %}
+<section class="hero">
+  <div>
+    <p class="eyebrow">Other devices</p>
+    <h1>Add a printer</h1>
+    <p>Employees do not install the TraKoRi agent. It runs only on this office computer. {% if client_os == "mac" %}A Mac adds the shared printers with TraKoRi-Connect. A Mac is not a Windows account, so groups do not choose its printers.{% elif client_os == "mobile" %}A phone uses the print menu.{% else %}Windows computers add a printer with TraKoRi-Connect.{% if groups_on %} Only the printers assigned to the Windows account that is signed in are added. One computer can have several users, and each user can receive different printers.{% else %} Every shared printer is added.{% endif %}{% endif %}</p>
+    {% if status.system != "Windows" %}<p>This host is {{ status.system }}. A shared queue is a CUPS printer on this computer. Macs and phones see it in the print menu. A Windows computer adds it from Printers &amp; scanners.</p>{% endif %}
+  </div>
+</section>
+{% if client_os != "mac" and client_os != "mobile" %}
+<section class="panel">
+  <h2>{% if client_os == "both" %}Windows{% else %}Download TraKoRi-Connect{% endif %}</h2>
+  <p>Open the file once. Windows asks for an administrator only to install the driver file. The printer is added for the person who is signed in on that PC. In Printers &amp; scanners, do not choose Add device and do not type the printer name. Add device picks a printer on its own and skips the list TraKoRi prepared. TraKoRi-Connect puts the {% if groups_on %}assigned{% else %}shared{% endif %} printers into Printers &amp; scanners. The next time you sign in to Windows, TraKoRi-Connect removes a printer this account no longer has, and adds one whose driver file is already on the PC. A new driver file is not installed at sign-in. Open TraKoRi-Connect again for that. It does not stay running.</p>
+  {% if sign_code %}
+  <p>On the first computer, TraKoRi-Connect shows a code. It must match <strong>{{ sign_code }}</strong>. Before anyone opens the file, they compare its SHA-256 with the hash below. A program can show this code and still be the wrong file. The hash is of the file itself. Carry TraKoRi-Connect.exe on a USB stick if that first copy should not be taken from the network. After that, this PC signs every script and driver, and the employee PC refuses anything else.</p>
+  {% if download_hashes %}
+  <ul class="cards">
+    {% for item in download_hashes %}
+    <li><strong>{{ item.name }}</strong> <span>SHA-256 {{ item.sha256 }}</span></li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  {% else %}
+  <p>Before you open TraKoRi-Connect, on this office PC open Add printer and compare the SHA-256 shown there with the file you downloaded. This page does not show that hash. Get-FileHash in PowerShell, or shasum -a 256 on a Mac, shows the hash of the file. A window in the program can show a matching code and still be the wrong file. Carry the file on a USB stick if the first copy should not come from the network.</p>
+  {% endif %}
+  <p><a class="btn" href="/api/client/TraKoRi-Connect.exe">Download TraKoRi-Connect</a></p>
+</section>
+{% endif %}
+{% if client_os != "windows" and client_os != "mobile" %}
+<section class="panel">
+  <h2>{% if client_os == "both" %}Mac{% else %}Download TraKoRi-Connect{% endif %}</h2>
+  <p>Open the installer, or open the disk image and then open TRAKORI.PKG inside it. macOS asks for an administrator to add the printers. {% if sign_code %}The first time, compare the code with <strong>{{ sign_code }}</strong> and compare the file's SHA-256 with the hash above.{% else %}The first time, compare the file's SHA-256 with the hash on this office PC. This page does not show that hash.{% endif %} TraKoRi adds the shared printers and does not stay running. macOS may say it cannot check this file, because this office PC does not have an Apple developer signature. Right-click the file and choose Open.</p>
+  <p><a class="btn" href="/api/client/TraKoRi-Connect.pkg">Download the installer (.pkg)</a></p>
+  <p><a class="btn quiet" href="/api/client/TraKoRi-Connect.dmg">Download the disk image (.dmg)</a></p>
+</section>
+{% endif %}
+{% if client_os == "mobile" or client_os == "both" %}
+<section class="panel">
+  <h2>Mac, iPhone, iPad, and Android</h2>
+  {% if client_os == "mobile" %}<p>Open the usual print menu and choose the copier. A phone is not a computer on the Users list.</p>{% else %}<p>A phone uses the usual print menu and chooses the copier. A phone is not a computer on the Users list, so the list below does not apply there.</p>{% endif %}
+</section>
+{% endif %}
+{% if not guest %}
+<section class="panel">
+  <h2>Driver install prompt</h2>
+  <p>Leave this off. Turning it on makes TraKoRi-Connect sign a script that lets Windows install a driver from this PC without the usual administrator check. Only turn it on when you mean to.</p>
+  <form method="post" action="/install/point-and-print">
+    <label><input type="checkbox" name="enabled" value="on" {% if point_and_print %}checked{% endif %}> Allow driver install without an administrator prompt</label>
+    <button class="btn quiet" type="submit">Save</button>
+  </form>
+</section>
+{% endif %}
+<section class="panel">
+  <h2>This sign-in</h2>
+  {% if not groups_on %}<p class="note">Groups are off. Every shared printer on this PC can be added.</p>{% elif person and computer %}<p class="note">These are the printers {{ person }} on {{ computer }} is allowed to add.</p>{% elif computer %}<p class="note">TraKoRi-Connect uses the Windows account signed in on {{ computer }}.</p>{% endif %}
+  {% if holdout %}<p class="flash">{{ holdout }}</p>{% endif %}
+  {% if printers %}
+  <ul class="cards">
+    {% for p in printers %}
+    <li>
+      <strong>{{ p.brand }} {{ p.model }}</strong>
+      <span>{{ p.shared_name }}{% if p.status == 'OFFLINE' %} <span class="pill offline">OFFLINE</span>{% endif %}</span>
+    </li>
+    {% endfor %}
+  </ul>
+  {% elif not holdout %}
+  <p>No shared printer yet. Discover a copier on this host and create the shared printer. TraKoRi-Connect can then add it.</p>
+  {% endif %}
+</section>
+{% endblock %}

@@ -1,0 +1,326 @@
+{% extends "base.html" %}
+{% block title %}Address book · TraKoRi{% endblock %}
+{% block content %}
+<section class="hero">
+  <div>
+    <p class="eyebrow">On this PC</p>
+    <h1>Address book</h1>
+    <p>A person can receive scans by email, by a network folder, or both. Email needs a name and an email address. A network folder needs the computer, the folder path, and the sign-in for that computer. The computer can be a server or the employee's own PC.</p>
+  </div>
+</section>
+{% if notice %}<p class="flash {{ 'bad' if notice_bad else '' }}">{{ notice }}</p>{% endif %}
+<section class="panel">
+  <h2>Email for new people</h2>
+  <p>If addresses at this office share an ending, enter it once. TraKoRi adds it to each new person. A typed address is kept when someone does not follow the pattern.</p>
+  <form class="person-form" id="email-style" method="post" action="/address-book/email-style">
+    <label>Email ending
+      <span class="ending"><span aria-hidden="true">@</span><input name="email_domain" value="{{ email_domain }}" placeholder="trakori.com" autocomplete="off" spellcheck="false"></span>
+      <span class="hint">Such as trakori.com. Leave it blank to type every address yourself.</span>
+    </label>
+    <fieldset class="send-by email-patterns">
+      <legend>Build the address from the name</legend>
+      <span class="hint">Uses the first word and the last word. Jane Mary Doe uses Jane and Doe.</span>
+      <label class="choice">
+        <input type="radio" name="email_pattern" value="" {{ "checked" if not email_pattern else "" }}>
+        <span><b>I'll type each address</b><small>Only the ending is added, when you leave it off.</small></span>
+      </label>
+      <label class="choice">
+        <input type="radio" name="email_pattern" value="initial_last" {{ "checked" if email_pattern == "initial_last" else "" }}>
+        <span><b>First letter, then the last name</b><small>Jane Doe becomes jdoe@{{ email_domain or "trakori.com" }}</small></span>
+      </label>
+      <label class="choice">
+        <input type="radio" name="email_pattern" value="first_dot_last" {{ "checked" if email_pattern == "first_dot_last" else "" }}>
+        <span><b>First name, a dot, then the last name</b><small>Jane Doe becomes jane.doe@{{ email_domain or "trakori.com" }}</small></span>
+      </label>
+      <label class="choice">
+        <input type="radio" name="email_pattern" value="initial_dot_last" {{ "checked" if email_pattern == "initial_dot_last" else "" }}>
+        <span><b>First letter, a dot, then the last name</b><small>Jane Doe becomes j.doe@{{ email_domain or "trakori.com" }}</small></span>
+      </label>
+    </fieldset>
+    <div class="form-actions">
+      <button class="btn" type="submit">Save for new contacts</button>
+    </div>
+  </form>
+</section>
+<section class="panel">
+  <h2>Add a person</h2>
+  <form class="person-form" id="add-person" method="post" action="/address-book" data-domain="{{ email_domain }}" data-pattern="{{ email_pattern }}">
+    <label>Name <input name="full_name" required placeholder="Jane Doe" autocomplete="name"></label>
+    <div class="dest-fields" data-dest="email">
+      <label>Email
+        <input name="email" type="text" inputmode="email" autocomplete="off" {% if not email_domain %}required{% endif %} placeholder="{% if email_pattern == 'initial_last' %}jdoe{% elif email_pattern == 'first_dot_last' %}jane.doe{% elif email_pattern == 'initial_dot_last' %}j.doe{% else %}jane{% endif %}{% if email_domain %}@{{ email_domain }}{% else %}@example.com{% endif %}">
+        <span class="hint" id="email-fill-hint">{% if email_domain and email_pattern %}This fills in as you type the name. Type a different address if this person does not follow the pattern.{% elif email_domain %}@{{ email_domain }} is added when you leave the ending off.{% else %}Choose an ending and a name pattern above, and this fills in as you type the name.{% endif %}</span>
+      </label>
+      <label>PIN, optional <input name="pin_code" inputmode="numeric" placeholder="Only if the copier asks"></label>
+    </div>
+    <fieldset class="send-by">
+      <legend>Send scans by</legend>
+      <span class="hint">Choose email, a network folder, or both.</span>
+      <label class="choice">
+        <input type="checkbox" name="destination" value="email" checked>
+        <span><b>Email scan</b><small>A name and an email address. A PIN is optional.</small></span>
+      </label>
+      <label class="choice">
+        <input type="checkbox" name="destination" value="smb">
+        <span><b>Network folder (SMB)</b><small>A folder on a server, or on the employee's own computer.</small></span>
+      </label>
+    </fieldset>
+    <div class="dest-fields" data-dest="smb">
+      <label class="wide">Computer
+        <input name="smb_host" required placeholder="JANE-PC or 10.5.0.40">
+        <span class="hint">A server, or the name of the employee's own computer.</span>
+      </label>
+      <label class="wide">Folder path
+        <input name="smb_path" required placeholder="Scans or Users\Jane\Scans">
+        <span class="hint">You can paste a full path such as \\JANE-PC\Users\Jane\Scans.</span>
+      </label>
+      <label>Username <input name="smb_username" required autocomplete="off"></label>
+      <label>Password <input name="smb_password" type="password" required autocomplete="new-password"></label>
+    </div>
+    <div class="form-actions">
+      <button class="btn" type="submit">Add person</button>
+    </div>
+  </form>
+</section>
+<section class="panel">
+  <div class="panel-head">
+    <h2>People</h2>
+    {% if people %}<a href="/api/address-book.csv">Download CSV</a>{% endif %}
+  </div>
+  {% if people %}
+  <div class="people-tools">
+    <input id="people-filter" type="search" placeholder="Find a person" aria-label="Find a person">
+    <button class="btn quiet" type="button" id="people-all">Select all</button>
+    <button class="btn quiet" type="button" id="people-none">Unselect all</button>
+    <button class="btn bad" type="button" id="people-remove" hidden>Remove all</button>
+    <span id="people-count"></span>
+  </div>
+  <p class="note">Tick the people to send to a copier. Select all covers the whole list, including anyone hidden by the search. Remove all then deletes that whole list.</p>
+  <div class="people-list address-people">
+  {% for person in people %}
+  <article class="person" data-find="{{ person.full_name }} {{ person.email }} {{ person.network }}">
+    <label class="check">
+      <input class="person-pick" type="checkbox" name="contact_id" value="{{ person.id }}" form="copier-send">
+    </label>
+    <div class="who">
+    <strong>{{ person.full_name }}</strong>
+    <span class="where">
+      {% if person.destination != "smb" %}Email {{ person.email }}{% if person.pin_code %} · PIN {{ person.pin_code }}{% endif %}{% endif %}
+      {% if person.destination == "both" %} · {% endif %}
+      {% if person.destination != "email" %}Network folder {{ person.network }} · {{ person.smb_username }}{% if person.password_set %} · password saved{% endif %}{% endif %}
+    </span>
+    <button class="person-edit-btn" type="button" aria-expanded="false">Edit</button>
+    </div>
+    <form method="post" action="/address-book/{{ person.id }}/delete">
+      <button class="btn quiet" type="submit">Remove</button>
+    </form>
+    <form class="person-form person-edit" method="post" action="/address-book/{{ person.id }}/edit" hidden>
+      <label>Name <input name="full_name" value="{{ person.full_name }}" required></label>
+      <fieldset class="send-by">
+        <legend>Send scans by</legend>
+        <span class="hint">Choose email, a network folder, or both.</span>
+        <label class="choice">
+          <input type="checkbox" name="destination" value="email" {{ "checked" if person.destination != "smb" else "" }}>
+          <span><b>Email scan</b><small>A name and an email address. A PIN is optional.</small></span>
+        </label>
+        <label class="choice">
+          <input type="checkbox" name="destination" value="smb" {{ "checked" if person.destination in ("smb", "both") else "" }}>
+          <span><b>Network folder (SMB)</b><small>A folder on a server, or on the employee's own computer.</small></span>
+        </label>
+      </fieldset>
+      <div class="dest-fields" data-dest="email">
+        <label>Email <input name="email" type="email" value="{{ person.email }}" required></label>
+        <label>PIN, optional <input name="pin_code" value="{{ person.pin_code or '' }}" inputmode="numeric"></label>
+      </div>
+      <div class="dest-fields" data-dest="smb">
+        <label class="wide">Computer
+          <input name="smb_host" value="{{ person.smb_host }}" required placeholder="JANE-PC or 10.5.0.40">
+          <span class="hint">A server, or the name of the employee's own computer.</span>
+        </label>
+        <label class="wide">Folder path
+          <input name="smb_path" value="{{ person.smb_path }}" required placeholder="Scans or Users\Jane\Scans">
+          <span class="hint">You can paste a full path such as \\JANE-PC\Users\Jane\Scans.</span>
+        </label>
+        <label>Username <input name="smb_username" value="{{ person.smb_username }}" required autocomplete="off"></label>
+        <label>Password
+          <input name="smb_password" type="password" autocomplete="new-password" {{ "" if person.password_set else "required" }}
+                 placeholder="{{ 'Leave blank to keep the saved password' if person.password_set else '' }}">
+        </label>
+      </div>
+      <div class="form-actions">
+        <button class="btn" type="submit">Save</button>
+      </div>
+    </form>
+  </article>
+  {% endfor %}
+  </div>
+  <form id="people-remove-form" method="post" action="/address-book/remove" hidden></form>
+  {% else %}
+  <p>No one is in the address book yet.</p>
+  {% endif %}
+</section>
+<section class="panel">
+  <h2>Copier address book</h2>
+  <p>Tick people above, then choose the copier. The copier username and password sign in on that copier. Email is written into its address book. A network folder becomes a shortcut on a Lexmark. Pull brings the copier's people here.</p>
+  {% if copiers %}
+  <form class="field-grid" id="copier-send" method="post" action="/address-book/sync">
+    <input type="hidden" name="choose" value="1">
+    <label>Copier
+      <select name="printer_id" required>
+        <option value="">Choose a copier</option>
+        {% for copier in copiers %}
+        <option value="{{ copier.id }}">{{ copier.brand }} {{ copier.model }} · {{ copier.ip_address }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Copier username <input name="admin_user" value="{{ admin_user }}" autocomplete="off"></label>
+    <label>Copier password <input name="admin_password" type="password" autocomplete="off" placeholder="Blank tries the factory password"></label>
+    <label><input type="checkbox" name="accept_cert" value="on"> Accept the copier's new certificate</label>
+    <div class="form-actions">
+      <button class="btn" type="submit">Send address book</button>
+      <button class="btn quiet" type="submit" formaction="/address-book/pull">Pull address book</button>
+    </div>
+  </form>
+  {% else %}
+  <p>No copier is on this host yet. Scan the network, then choose one here.</p>
+  {% endif %}
+</section>
+<script>
+function applyDestination(form) {
+  const picked = [...form.querySelectorAll("[name=destination]:checked")].map((input) => input.value);
+  form.querySelectorAll("[data-dest]").forEach((block) => {
+    const on = picked.includes(block.dataset.dest);
+    block.hidden = !on;
+    block.querySelectorAll("input, select, textarea").forEach((input) => {
+      input.disabled = !on;
+    });
+  });
+}
+document.querySelectorAll("form.person-form").forEach((form) => {
+  applyDestination(form);
+  form.querySelectorAll("[name=destination]").forEach((input) => {
+    input.addEventListener("change", () => applyDestination(form));
+  });
+});
+const addPerson = document.getElementById("add-person");
+const emailStyle = document.getElementById("email-style");
+if (addPerson && emailStyle) {
+  const nameInput = addPerson.querySelector("[name=full_name]");
+  const emailInput = addPerson.querySelector("[name=email]");
+  const domainInput = emailStyle.querySelector("[name=email_domain]");
+  const fillHint = document.getElementById("email-fill-hint");
+  let built = "";
+  function namePiece(word) {
+    return word.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/['’`]/g, "").replace(/[^a-z0-9-]+/g, "");
+  }
+  function chosenDomain() {
+    return (domainInput.value || "").trim().toLowerCase().replace(/^@+/, "");
+  }
+  function chosenPattern() {
+    const picked = emailStyle.querySelector("[name=email_pattern]:checked");
+    return picked ? picked.value : "";
+  }
+  function addressFromName(name) {
+    const domain = chosenDomain();
+    const pattern = chosenPattern();
+    if (!domain || !pattern) return "";
+    const parts = name.trim().split(/\s+/).filter(Boolean);
+    if (parts.length < 2) return "";
+    const first = namePiece(parts[0]);
+    const last = namePiece(parts[parts.length - 1]);
+    if (!first || !last) return "";
+    let local = "";
+    if (pattern === "initial_last") local = first[0] + last;
+    else if (pattern === "first_dot_last") local = first + "." + last;
+    else if (pattern === "initial_dot_last") local = first[0] + "." + last;
+    return local ? local + "@" + domain : "";
+  }
+  function fillAddress() {
+    const next = addressFromName(nameInput.value);
+    if (emailInput.value === "" || emailInput.value === built) {
+      emailInput.value = next;
+      built = next;
+    }
+    if (!fillHint) return;
+    const domain = chosenDomain();
+    const pattern = chosenPattern();
+    if (domain && pattern) {
+      fillHint.textContent = "This fills in as you type the name. Type a different address if this person does not follow the pattern.";
+    } else if (domain) {
+      fillHint.textContent = "@" + domain + " is added when you leave the ending off.";
+    } else {
+      fillHint.textContent = "Choose an ending and a name pattern above, and this fills in as you type the name.";
+    }
+  }
+  nameInput.addEventListener("input", fillAddress);
+  domainInput.addEventListener("input", fillAddress);
+  emailStyle.querySelectorAll("[name=email_pattern]").forEach((radio) => {
+    radio.addEventListener("change", fillAddress);
+  });
+}
+const peopleCount = document.getElementById("people-count");
+const removeAll = document.getElementById("people-remove");
+const removeForm = document.getElementById("people-remove-form");
+function everyPerson() {
+  return [...document.querySelectorAll(".person-pick")];
+}
+function updatePeopleCount() {
+  const boxes = everyPerson();
+  const selected = boxes.filter((box) => box.checked).length;
+  if (peopleCount) {
+    peopleCount.textContent = selected + " of " + boxes.length + " selected";
+  }
+  if (!removeAll) return;
+  removeAll.hidden = !(boxes.length && selected === boxes.length);
+}
+document.getElementById("people-all")?.addEventListener("click", () => {
+  everyPerson().forEach((box) => { box.checked = true; });
+  updatePeopleCount();
+});
+document.getElementById("people-none")?.addEventListener("click", () => {
+  everyPerson().forEach((box) => { box.checked = false; });
+  updatePeopleCount();
+});
+document.getElementById("people-filter")?.addEventListener("input", (event) => {
+  const query = event.target.value.trim().toLowerCase();
+  document.querySelectorAll(".person").forEach((row) => {
+    row.hidden = query && !row.dataset.find.toLowerCase().includes(query);
+  });
+  updatePeopleCount();
+});
+document.querySelectorAll(".person-pick").forEach((box) => box.addEventListener("change", updatePeopleCount));
+removeAll?.addEventListener("click", () => {
+  const boxes = everyPerson().filter((box) => box.checked);
+  if (!boxes.length || !removeForm || boxes.length !== everyPerson().length) return;
+  const noun = boxes.length === 1 ? "this 1 person" : `all ${boxes.length} people`;
+  if (!confirm(`Remove ${noun} from the address book? This is the whole list, including anyone hidden by the search. Their scan folders stay on this PC.`)) return;
+  removeForm.replaceChildren();
+  boxes.forEach((box) => {
+    const input = document.createElement("input");
+    input.type = "hidden";
+    input.name = "contact_id";
+    input.value = box.value;
+    removeForm.appendChild(input);
+  });
+  removeForm.submit();
+});
+document.querySelectorAll(".person-edit-btn").forEach((button) => {
+  button.addEventListener("click", () => {
+    const row = button.closest(".person");
+    const form = row?.querySelector(".person-edit");
+    if (!form) return;
+    const opening = form.hidden;
+    document.querySelectorAll(".person-edit").forEach((other) => { other.hidden = true; });
+    document.querySelectorAll(".person-edit-btn").forEach((other) => {
+      other.textContent = "Edit";
+      other.setAttribute("aria-expanded", "false");
+    });
+    form.hidden = !opening;
+    button.textContent = opening ? "Close" : "Edit";
+    button.setAttribute("aria-expanded", opening ? "true" : "false");
+    if (opening) applyDestination(form);
+  });
+});
+updatePeopleCount();
+</script>
+{% endblock %}

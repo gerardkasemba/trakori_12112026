@@ -1,0 +1,76 @@
+{% extends 'base.html' %}
+{% block title %}Drivers{% endblock %}
+{% block content %}
+<div class="pagehead"><div><h1>Drivers</h1><p class="muted">TrakoRi installs a Windows driver package once on this hub. Every copier of that brand then uses those .inf, .cat, and .dll files.</p></div></div>
+
+<section class="sheet">
+  <h2>Add a manufacturer driver</h2>
+  <p>Upload the manufacturer's <strong>Windows</strong> driver package. It is usually a <strong>.zip</strong> that contains the .inf, .cat, and .dll files. A single .inf is accepted too.</p>
+  <div class="method">
+    <h3>From a download link</h3>
+    <p class="muted small" style="margin-top:0.25rem">Right-click the Windows download button and copy the link address. The hub needs internet access for this.</p>
+    <form method="post" action="{{ url_for('drivers_download') }}" class="inline-form">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      <input type="url" name="url" placeholder="https://www.usa.canon.com/…/UFRII_PCL6.zip" aria-label="Driver download link" required>
+      <button class="btn" type="submit" data-busy="Starting…">Download driver</button>
+    </form>
+  </div>
+  <div class="method">
+    <h3>From a file</h3>
+    <p class="muted small" style="margin-top:0.25rem">Download the Windows package on this computer, then choose that file here.</p>
+    <form method="post" action="{{ url_for('drivers_upload') }}" enctype="multipart/form-data" class="inline-form">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      <input type="file" name="file" accept=".zip,.inf,.cab,.ppd,.gz,.tgz,.tar,.xz,.deb" aria-label="Driver file" required>
+      <button class="btn secondary" type="submit" data-busy="Uploading…">Upload driver</button>
+    </form>
+  </div>
+</section>
+
+<section class="sheet" id="builtin">
+  <h2>Built-in drivers</h2>
+  <p class="muted small">These are the Windows packages TrakoRi installs. The manufacturer's files are not included; upload the package once and TrakoRi keeps it for that brand.</p>
+  <div class="table-wrap">
+  <table class="guide">
+    <thead><tr><th>Copier brand</th><th>Package type</th><th>Files installed by TrakoRi</th><th>Features supported</th></tr></thead>
+    <tbody>
+      {% for p in packages %}
+      <tr>
+        <td>{{ p.brand }}</td>
+        <td>{{ p.package }}</td>
+        <td>{{ p.files | join(', ') }}</td>
+        <td>{{ p.features }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section class="sheet">
+  <h2>Driver library</h2>
+  {% if library %}
+  <ul class="lib">
+    {% for d in library %}
+    <li>
+      <div>
+        <div class="name">{{ d.name }}</div>
+        {% if d.kind == 'windows' %}
+        <div class="meta">{{ d.manufacturer }} Windows package{% if d.detail.present %}: {{ d.detail.present | join(', ') }}{% endif %}{% if d.used_by %}. Used by {{ d.used_by | join(', ') }}{% endif %}</div>
+        {% if d.detail.features %}<div class="meta">{{ d.detail.features }}</div>{% endif %}
+        {% if d.detail.missing %}<div class="warn">Package is missing {{ d.detail.missing | join(', ') }}</div>{% endif %}
+        {% else %}
+        <div class="meta">{{ 'Built-in' if d.kind == 'model' else 'Manufacturer file' }}{% if d.kind == 'ppd' and d.source %}, from {{ d.source | truncate(60, true) }}{% endif %}{% if d.used_by %}. Used by {{ d.used_by | join(', ') }}{% endif %}</div>
+        {% if d.missing_filters %}<div class="warn">Needs manufacturer software that isn't installed: {{ d.missing_filters | join(', ') }}</div>{% endif %}
+        {% endif %}
+      </div>
+      {% if not d.used_by %}
+      <form method="post" action="{{ url_for('drivers_remove', did=d.id) }}" data-confirm="Remove {{ d.name }} from the library?"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn small danger" type="submit">Remove</button></form>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+    <p class="muted" style="margin:0">No Windows packages saved yet. Upload a package above. Until then, a copier is published with a generic driver.</p>
+  {% endif %}
+</section>
+{% endblock %}

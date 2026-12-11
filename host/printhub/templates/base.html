@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}TrakoRi{% endblock %} · {{ status.hostname }}</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect x='5' y='3' width='22' height='26' rx='2' fill='%23fff' stroke='%2316233F' stroke-width='3'/><rect x='10' y='10' width='12' height='3' fill='%23556B2F'/><rect x='10' y='17' width='12' height='3' fill='%2316233F'/></svg>">
+</head>
+<body>
+{% if status.simulated %}<div class="simbanner">Simulation mode: no real print queues are changed.</div>{% endif %}
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="wordmark" href="{{ url_for('dashboard') }}">TrakoRi</a>
+    <div class="hubstate" aria-label="Hub status">
+      <span class="{{ 'on' if status.network else 'off' }}">{{ 'Network ' ~ status.ip if status.network else 'No network' }}</span>
+      <span class="{{ 'on' if status.internet else 'off' }}">{{ 'Internet connected' if status.internet else 'No internet (printing still works)' }}</span>
+    </div>
+  </div>
+  {% if session.auth %}
+  <nav class="tabs" aria-label="Main">
+    {% set ep = request.endpoint or '' %}
+    <a href="{{ url_for('dashboard') }}" {% if ep in ('dashboard','printer','replace') %}aria-current="page"{% endif %}>Printers</a>
+    <a href="{{ url_for('add') }}" {% if ep in ('add','add_form') %}aria-current="page"{% endif %}>Add printers</a>
+    <a href="{{ url_for('drivers_page') }}" {% if ep in ('drivers_page','driver_import') %}aria-current="page"{% endif %}>Drivers</a>
+    <a href="{{ url_for('computers') }}" {% if ep == 'computers' %}aria-current="page"{% endif %}>Clients</a>
+    <a href="{{ url_for('features') }}" {% if ep == 'features' %}aria-current="page"{% endif %}>Features</a>
+    <a href="{{ url_for('activity') }}" {% if ep == 'activity' %}aria-current="page"{% endif %}>Activity</a>
+    <a href="{{ url_for('settings') }}" {% if ep == 'settings' %}aria-current="page"{% endif %}>Settings</a>
+    <form method="post" action="{{ url_for('logout') }}">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      <button type="submit" class="signout">Sign out</button>
+    </form>
+  </nav>
+  {% endif %}
+</header>
+<main>
+  {% for cat, msg in get_flashed_messages(with_categories=true) %}
+    <div class="flash {{ cat }}" role="{{ 'alert' if cat == 'error' else 'status' }}">{{ msg }}</div>
+  {% endfor %}
+  {% block content %}{% endblock %}
+</main>
+<script>
+  // Disable a form's buttons after submit so slow CUPS operations aren't triggered twice.
+  document.addEventListener('submit', e => {
+    if (e.target.dataset.confirm && !confirm(e.target.dataset.confirm)) { e.preventDefault(); return; }
+    setTimeout(() => e.target.querySelectorAll('button').forEach(b => {
+      b.disabled = true; if (b.dataset.busy) b.textContent = b.dataset.busy; }), 0);
+  });
+</script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

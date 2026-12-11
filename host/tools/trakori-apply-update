@@ -1,0 +1,76 @@
+#!/bin/bash
+# Apply a TrakoRi update staged by the web app. Runs as root from a systemd path unit.
+# The request file is removed first so the unit does not fire again.
+set -euo pipefail
+
+BASE=/var/lib/printhub/updates
+REQ="$BASE/software.request"
+PKG="$BASE/package.tar.gz"
+STATUS="$BASE/status.json"
+STAGING="$BASE/staging"
+
+write_status() {
+  /usr/bin/python3 - "$1" "$2" "$STATUS" <<'PY'
+import json, sys
+from pathlib import Path
+Path(sys.argv[3]).write_text(json.dumps({"state": sys.argv[1], "message": sys.argv[2]}), encoding="utf-8")
+PY
+  chown printhub:printhub "$STATUS" 2>/dev/null || true
+}
+
+if [[ ! -f "$REQ" || ! -f "$PKG" ]]; then
+  exit 0
+fi
+mv "$REQ" "$BASE/software.request.running"
+write_status installing "Installing the TrakoRi update. The page will reconnect in a minute."
+
+install_dir=$(/usr/bin/python3 - "$PKG" "$STAGING" <<'PY'
+import hashlib, io, json, shutil, sys, tarfile
+from pathlib import Path
+
+pkg, staging = Path(sys.argv[1]), Path(sys.argv[2])
+running = Path("/var/lib/printhub/updates/software.request.running")
+meta = json.loads(running.read_text(encoding="utf-8"))
+expected = str(meta.get("sha256") or "").lower()
+data = pkg.read_bytes()
+digest = hashlib.sha256(data).hexdigest()
+if not expected or digest != expected:
+    raise SystemExit("checksum")
+if staging.exists():
+    shutil.rmtree(staging)
+staging.mkdir(parents=True)
+total = 0
+files = 0
+with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tf:
+    for member in tf.getmembers():
+        name = member.name
+        parts = Path(name).parts
+        if not name or name.startswith(("/", "\\")) or ".." in parts:
+            raise SystemExit("unsafe")
+        files += 1
+        total += max(member.size, 0)
+        if files > 2000 or total > 200 * 1024 * 1024:
+            raise SystemExit("large")
+        target = staging / name
+        if member.isdir():
+            target.mkdir(parents=True, exist_ok=True)
+            continue
+        if not member.isfile():
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        src = tf.extractfile(member)
+        if src is None:
+            continue
+        target.write_bytes(src.read())
+found = [p for p in staging.rglob("install.sh") if len(p.relative_to(staging).parts) <= 2]
+if not found:
+    raise SystemExit("no-installer")
+print(found[0].parent)
+PY
+) || {
+  write_status failed "The update file could not be unpacked. Nothing was changed."
+  exit 1
+}
+
+chmod 755 "$install_dir/install.sh"
+exec "$install_dir/install.sh" --keep-hostname

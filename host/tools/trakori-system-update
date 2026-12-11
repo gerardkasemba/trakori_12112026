@@ -1,0 +1,72 @@
+#!/bin/bash
+# Check or install Raspberry Pi OS updates. Runs as root from a systemd path unit.
+set -euo pipefail
+
+BASE=/var/lib/printhub/updates
+REQ="$BASE/system.request"
+OUT="$BASE/system.json"
+STATUS="$BASE/status.json"
+
+write_status() {
+  /usr/bin/python3 - "$1" "$2" "$STATUS" <<'PY'
+import json, sys
+from pathlib import Path
+Path(sys.argv[3]).write_text(json.dumps({"state": sys.argv[1], "message": sys.argv[2]}), encoding="utf-8")
+PY
+  chown printhub:printhub "$STATUS" 2>/dev/null || true
+}
+
+if [[ ! -f "$REQ" ]]; then
+  exit 0
+fi
+action=$(head -n 1 "$REQ" | tr -d '\r')
+rm -f "$REQ"
+
+if [[ "$action" == "check" ]]; then
+  if ! apt-get update -qq; then
+    /usr/bin/python3 - "$OUT" <<'PY'
+import json, sys, time
+from pathlib import Path
+Path(sys.argv[1]).write_text(json.dumps({
+    "checked": time.time(), "count": 0, "packages": [],
+    "error": "Could not refresh the Pi package list. Check the internet connection.",
+}), encoding="utf-8")
+PY
+    chown printhub:printhub "$OUT" 2>/dev/null || true
+    exit 0
+  fi
+  /usr/bin/python3 - "$OUT" <<'PY'
+import json, subprocess, sys, time
+from pathlib import Path
+proc = subprocess.run(["apt", "list", "--upgradable"], capture_output=True, text=True)
+names = []
+for line in proc.stdout.splitlines():
+    if "/" not in line or line.startswith("Listing"):
+        continue
+    names.append(line.split("/", 1)[0])
+Path(sys.argv[1]).write_text(json.dumps({
+    "checked": time.time(), "count": len(names), "packages": names[:8], "error": "",
+}), encoding="utf-8")
+PY
+  chown printhub:printhub "$OUT" 2>/dev/null || true
+  exit 0
+fi
+
+if [[ "$action" == "upgrade" ]]; then
+  write_status installing "Installing Pi updates. The hub may pause for a few minutes."
+  export DEBIAN_FRONTEND=noninteractive
+  if apt-get upgrade -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold; then
+    write_status installed "Pi updates are installed."
+    /usr/bin/python3 - "$OUT" <<'PY'
+import json, sys, time
+from pathlib import Path
+Path(sys.argv[1]).write_text(json.dumps({
+    "checked": time.time(), "count": 0, "packages": [], "error": "",
+}), encoding="utf-8")
+PY
+    chown printhub:printhub "$OUT" 2>/dev/null || true
+  else
+    write_status failed "Pi updates did not finish. Printing uses the software already on the hub."
+    exit 1
+  fi
+fi

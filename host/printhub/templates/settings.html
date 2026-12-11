@@ -1,0 +1,161 @@
+{% extends 'base.html' %}
+{% block title %}Settings{% endblock %}
+{% block content %}
+<div class="pagehead"><div><h1>Settings</h1></div></div>
+<section class="sheet">
+  <h2>This hub</h2>
+  <dl class="facts" style="margin-top: 0.75rem">
+    <dt>Name on network</dt><dd>{{ status.hostname }}.local</dd>
+    <dt>IP address</dt><dd>{{ status.ip or 'Not connected' }}</dd>
+    <dt>Router</dt><dd>{{ status.gateway or 'Unknown' }}</dd>
+    <dt>Internet</dt><dd>{{ 'Connected' if status.internet else 'Not connected. Printing still works.' }}</dd>
+    {% if status.health.cpu_temp_c %}<dt>Temperature</dt><dd>{{ status.health.cpu_temp_c }} °C</dd>{% endif %}
+    {% if status.health.disk_free_pct is defined %}<dt>Storage free</dt><dd>{{ status.health.disk_free_pct }}%</dd>{% endif %}
+    {% if status.health.uptime_s %}<dt>Running for</dt><dd>{{ (status.health.uptime_s // 86400) }} days, {{ (status.health.uptime_s % 86400) // 3600 }} hours</dd>{% endif %}
+    <dt>Hub ID</dt><dd class="small">{{ status.hub_id }}</dd>
+    <dt>Software</dt><dd>TrakoRi {{ version }}</dd>
+  </dl>
+</section>
+<section class="sheet">
+  <h2>Software updates</h2>
+  <p>TrakoRi {{ version }}. An update keeps the printers, the technician password, and the Windows driver.</p>
+  {% if update_offer %}
+  <p><strong>TrakoRi {{ update_offer.version }} is available.</strong> {{ update_offer.notes }}</p>
+  <form method="post" data-confirm="Install TrakoRi {{ update_offer.version }}? Printing pauses for about a minute.">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="form" value="update_install">
+    <button class="btn" type="submit" data-busy="Installing…">Install update</button>
+  </form>
+  {% elif update_checked %}
+  <p>TrakoRi {{ version }} is the latest we know about.</p>
+  {% endif %}
+  {% if update_error %}<p class="note">{{ update_error }}</p>{% endif %}
+  {% if update_status.message %}<p class="muted">{{ update_status.message }}</p>{% endif %}
+  <form method="post" style="margin: 0.75rem 0">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="form" value="update_check">
+    <button class="btn secondary" type="submit" data-busy="Checking…">Check for TrakoRi updates</button>
+  </form>
+  <form method="post" class="stack">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="form" value="update_url">
+    <div><label for="uu">Update address</label>
+      <input id="uu" type="url" name="update_url" value="{{ update_url }}" placeholder="https://example.com/trakori.json">
+      <span class="hint">A page that lists the newest TrakoRi version. The hub also checks this about every 6 hours when it has internet.</span></div>
+    <div><button class="btn secondary" type="submit">Save</button></div>
+  </form>
+  <form method="post" enctype="multipart/form-data" class="stack" style="margin-top: 1rem" data-confirm="Install this file? Printing pauses for about a minute.">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="form" value="update_upload">
+    <div><label for="pkg">Or install an update file</label>
+      <input id="pkg" type="file" name="package" accept=".tar.gz,.tgz" required>
+      <span class="hint">The .tar.gz of a TrakoRi release. Use this when you have the file and no update address.</span></div>
+    <div><button class="btn secondary" type="submit" data-busy="Installing…">Upload and install</button></div>
+  </form>
+  {% if status.simulated %}
+  <p class="small muted" style="margin:0">This preview can look for an update and check the file. The Pi installs it and restarts.</p>
+  {% elif not updates_helper %}
+  <p class="small muted" style="margin:0">Run the installer once on the Pi. After that, Install on this page does the upgrade.</p>
+  {% endif %}
+</section>
+<section class="sheet">
+  <h2>Pi updates</h2>
+  <p>Raspberry Pi OS and the print software underneath TrakoRi.</p>
+  {% if system_updates %}
+    {% if system_updates.error %}<p class="note">{{ system_updates.error }}</p>
+    {% elif system_updates.count %}
+    <p><strong>{{ system_updates.count }} update{{ '' if system_updates.count == 1 else 's' }} ready</strong>{% if system_updates.packages %}: {{ system_updates.packages | join(', ') }}{% endif %}.</p>
+    <form method="post" data-confirm="Install Pi updates? The hub may pause for a few minutes.">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="form" value="system_upgrade">
+      <button class="btn" type="submit" data-busy="Installing…">Install Pi updates</button>
+    </form>
+    {% else %}
+    <p>The Pi is up to date.</p>
+    {% endif %}
+    {% if system_updates.checked %}<p class="small muted">Checked {{ ago(system_updates.checked | float) }}.</p>{% endif %}
+  {% else %}
+  <p class="muted">Check to see if the Pi has updates.</p>
+  {% endif %}
+  <form method="post">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="form" value="system_check">
+    <button class="btn secondary" type="submit" data-busy="Checking…">Check for Pi updates</button>
+  </form>
+</section>
+<section class="sheet">
+  <h2>Address computers use</h2>
+  <form method="post" class="stack" style="margin-top: 0.75rem">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="form" value="computers">
+    <div><label for="ca">Hub address in the Windows setup file</label>
+      <input id="ca" type="text" name="client_address" value="{{ hub.db.get_setting('client_address') or '' }}" placeholder="{{ status.hostname }}.local">
+      <span class="hint">Leave empty to use {{ status.hostname }}.local. That name keeps working when the IP address changes. The hub's current IP is {{ status.ip or 'not connected' }}.</span></div>
+    <div><button class="btn secondary" type="submit">Save</button></div>
+  </form>
+</section>
+<section class="sheet">
+  <h2>Finding printers</h2>
+  <form method="post" class="stack" style="margin-top: 0.75rem">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="form" value="network">
+    <div><label for="snmp">SNMP community</label>
+      <input id="snmp" type="text" name="snmp_community" value="{{ snmp_community }}" placeholder="public" autocomplete="off">
+      <span class="hint">Used to read serial numbers and page counts. Leave empty for “public”.</span></div>
+    <div><label for="subnets">Extra networks</label>
+      <input id="subnets" type="text" name="extra_subnets" value="{{ extra_subnets }}" placeholder="192.168.2.0/24, 10.0.5.0/24">
+      <span class="hint">Other subnets to scan, separated by commas. Each one must be /22 or smaller.</span></div>
+    <div><button class="btn secondary" type="submit">Save</button></div>
+  </form>
+</section>
+<section class="sheet">
+  <h2>Alerts</h2>
+  <p class="muted small">Optional. When a copier jams, runs out of paper, or drops offline, TrakoRi can tell you. Printing does not wait for this.</p>
+  <form method="post" class="stack">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="form" value="notify">
+    <div><label for="nu">Webhook address</label><input id="nu" type="url" name="notify_url" value="{{ notify_url }}" placeholder="https://example.com/print-alerts"></div>
+    <div><label for="ne">Email</label><input id="ne" type="text" name="notify_email" value="{{ notify_email }}" placeholder="tech@example.com"></div>
+    <div><label for="sh">Mail server</label><input id="sh" type="text" name="smtp_host" value="{{ smtp_host }}" placeholder="smtp.example.com"></div>
+    <div><label for="sp">Mail port</label><input id="sp" type="text" name="smtp_port" value="{{ smtp_port }}" inputmode="numeric"></div>
+    <div><label for="su">Mail username</label><input id="su" type="text" name="smtp_user" value="{{ smtp_user }}" autocomplete="off"></div>
+    <div><label for="sf">From address</label><input id="sf" type="text" name="smtp_from" value="{{ smtp_from }}" placeholder="trakori@example.com"></div>
+    <div><label for="pwmail">Mail password</label><input id="pwmail" type="password" name="smtp_password" placeholder="{{ 'Saved. Enter a new password to change it.' if smtp_has_password else '' }}" autocomplete="off"></div>
+    <div><button class="btn secondary" type="submit">Save</button></div>
+  </form>
+</section>
+<section class="sheet">
+  <h2>Backup</h2>
+  <p class="muted small">Download this before replacing the hub. Restoring it on a new hub recreates the same print queues, so computers keep working.</p>
+  <form method="post" action="{{ url_for('backup_download') }}"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn secondary" type="submit">Download backup</button></form>
+  <form method="post" enctype="multipart/form-data" class="stack" style="margin-top: 1rem">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="form" value="restore">
+    <div><label for="bk">Restore a backup</label><input id="bk" type="file" name="backup" accept=".zip" required></div>
+    <div><label for="bkpw">Current password</label><input id="bkpw" type="password" name="current" autocomplete="current-password" required></div>
+    <div><button class="btn secondary" type="submit" data-confirm="Replace this hub's printers with the backup?" data-busy="Restoring…">Restore</button></div>
+  </form>
+</section>
+<section class="sheet">
+  <h2>Dealer dashboard</h2>
+  <p class="muted small">Optional. TrakoRi sends printer status (never document contents) to your dashboard every 5 minutes. It only makes outgoing connections, so no firewall changes are needed.</p>
+  <form method="post" class="stack">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="form" value="cloud">
+    <div><label for="cu">Dashboard address</label><input id="cu" type="url" name="cloud_url" value="{{ cloud_url }}" placeholder="https://dashboard.example.com/api/heartbeat"></div>
+    <div><label for="ct">Hub token</label><input id="ct" type="password" name="cloud_token" placeholder="{{ 'Saved. Enter a new token to change it.' if cloud_has_token else '' }}" autocomplete="off"></div>
+    {% if cloud_last_ok %}<p class="small muted" style="margin:0">Last reached the dashboard {{ ago(cloud_last_ok | float) }}.</p>{% endif %}
+    <div><button class="btn secondary" type="submit" data-busy="Connecting…">Save and connect</button></div>
+  </form>
+</section>
+<section class="sheet">
+  <h2>Technician password</h2>
+  <form method="post" class="stack" style="margin-top: 0.75rem">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="form" value="password">
+    <div><label for="cur">Current password</label><input id="cur" type="password" name="current" autocomplete="current-password" required></div>
+    <div><label for="np">New password</label><input id="np" type="password" name="password" autocomplete="new-password" minlength="8" required></div>
+    <div><button class="btn secondary" type="submit">Change password</button></div>
+  </form>
+  <h3>Recovery password</h3>
+  {% if recovery_set_at %}
+  <p class="muted small">A recovery password was created {{ ago(recovery_set_at | float) }}. It is not shown again. Replacing it makes the old one stop working.</p>
+  {% else %}
+  <p class="muted small">No recovery password yet. Create one so you can get back in if the technician password is forgotten.</p>
+  {% endif %}
+  <form method="post" class="stack" style="margin-top: 0.75rem" {% if recovery_set_at %}data-confirm="Replace the recovery password? The old one will stop working."{% endif %}>
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="form" value="recovery">
+    <div><label for="rcur">Current password</label><input id="rcur" type="password" name="current" autocomplete="current-password" required></div>
+    <div><button class="btn secondary" type="submit">Create a new recovery password</button></div>
+  </form>
+</section>
+<form method="post" action="{{ url_for('logout') }}"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn secondary" type="submit">Sign out</button></form>
+{% endblock %}

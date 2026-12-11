@@ -1,0 +1,167 @@
+<div id="queue-live" hx-get="/queue/live" hx-trigger="{{ 'load, every 8s' if prime else 'every 8s' }}" hx-swap="outerHTML">
+<p class="note">Last updated {{ updated }}.</p>
+{% if copiers %}
+{% for copier in copiers %}
+<section class="panel" data-copier="{{ copier.id }}">
+  <div class="queue-head">
+    <h2>{{ copier.name }}</h2>
+    {% if copier.status %}<span class="pill {{ copier.status_tone }}">{{ copier.status }}</span>{% elif copier.offline %}<span class="pill offline">OFFLINE</span>{% endif %}
+    {% if copier.ip %}<span class="status">{{ copier.ip }}</span>{% endif %}
+  </div>
+  {% if copier.note %}<p class="note">{{ copier.note }}</p>{% endif %}
+  {% if copier.queues %}
+  <div class="queue-lines">
+    {% for q in copier.queues %}
+    <div class="queue-line">
+      <div>
+        <strong>{{ q.name }}</strong>
+        <span class="status">{{ q.status }}{% if q.share or q.name %} · \\{{ status.host_name }}\{{ q.share or q.name }}{% endif %}</span>
+      </div>
+      <form method="post" action="/queue/pause">
+        <input type="hidden" name="printer" value="{{ q.name }}">
+        <input type="hidden" name="paused" value="{{ 0 if q.paused else 1 }}">
+        <button class="btn quiet" type="submit">{{ "Resume" if q.paused else "Pause" }}</button>
+      </form>
+      <form method="post" action="/queue/clear" onsubmit='return confirm({{ q.clear_prompt|tojson }})'>
+        <input type="hidden" name="printer" value="{{ q.name }}">
+        <button class="btn bad" type="submit">Clear</button>
+      </form>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  <div class="job-tabs" data-job-tabs data-copier="{{ copier.id }}">
+    <div class="tab-row" role="tablist">
+      <button type="button" class="tab on" role="tab" aria-selected="true" data-tab="ongoing">Ongoing <span class="count">{{ copier.ongoing|length }}</span></button>
+      <button type="button" class="tab" role="tab" aria-selected="false" data-tab="history">History <span class="count">{{ copier.history|length }}</span></button>
+    </div>
+    <div class="tab-panel" role="tabpanel" data-panel="ongoing">
+      <table class="jobs">
+        <thead>
+          <tr><th>Waiting in</th><th>User</th><th>Document</th><th>Status</th><th>Priority</th><th>Actions</th></tr>
+        </thead>
+        <tbody class="paged">
+          {% for job in copier.ongoing %}
+          <tr>
+            <td data-label="Waiting in">{{ job.place }}</td>
+            <td data-label="User">
+              <span class="who">{{ job.user }}</span>
+              {% if job.computer %}<span class="where">{{ job.computer }}</span>{% endif %}
+            </td>
+            <td data-label="Document">
+              {{ job.document }}
+              {% if job.submitted or job.pages %}<span class="where">{% if job.submitted %}{{ job.submitted }}{% endif %}{% if job.pages %}{% if job.submitted %} · {% endif %}{{ job.printed }}/{{ job.pages }} pages{% endif %}</span>{% endif %}
+            </td>
+            <td data-label="Status">{{ job.status }}{% if job.detail %} · {{ job.detail }}{% endif %}</td>
+            <td data-label="Priority">
+              {% if job.flags.priority %}
+              <div class="actions">
+              {% if job.kind == "copier" %}
+              <form method="post" action="/queue/device">
+                <input type="hidden" name="printer_id" value="{{ copier.id }}">
+                <input type="hidden" name="job_id" value="{{ job.id }}">
+                <input type="hidden" name="action" value="next">
+                <button class="btn quiet" type="submit">Print next</button>
+              </form>
+              <form method="post" action="/queue/device">
+                <input type="hidden" name="printer_id" value="{{ copier.id }}">
+                <input type="hidden" name="job_id" value="{{ job.id }}">
+                <input type="hidden" name="action" value="normal">
+                <button class="btn quiet" type="submit">Normal</button>
+              </form>
+              {% else %}
+              <form method="post" action="/queue/job">
+                <input type="hidden" name="printer" value="{{ job.printer }}">
+                <input type="hidden" name="job_id" value="{{ job.id }}">
+                <input type="hidden" name="action" value="next">
+                <button class="btn quiet" type="submit">Print next</button>
+              </form>
+              <form method="post" action="/queue/job">
+                <input type="hidden" name="printer" value="{{ job.printer }}">
+                <input type="hidden" name="job_id" value="{{ job.id }}">
+                <input type="hidden" name="action" value="normal">
+                <button class="btn quiet" type="submit">Normal</button>
+              </form>
+              {% endif %}
+              </div>
+              {% endif %}
+            </td>
+            <td data-label="Actions">
+              <div class="actions">
+                {% if job.kind == "copier" %}
+                {% if job.flags.pause or job.flags.resume %}
+                <form method="post" action="/queue/device">
+                  <input type="hidden" name="printer_id" value="{{ copier.id }}">
+                  <input type="hidden" name="job_id" value="{{ job.id }}">
+                  <input type="hidden" name="action" value="{{ 'resume' if job.flags.resume else 'pause' }}">
+                  <button class="btn quiet" type="submit">{{ "Resume" if job.flags.resume else "Pause" }}</button>
+                </form>
+                {% endif %}
+                {% if job.flags.cancel %}
+                <form method="post" action="/queue/device">
+                  <input type="hidden" name="printer_id" value="{{ copier.id }}">
+                  <input type="hidden" name="job_id" value="{{ job.id }}">
+                  <input type="hidden" name="action" value="cancel">
+                  <button class="btn bad" type="submit">Remove</button>
+                </form>
+                {% endif %}
+                {% else %}
+                {% if job.flags.pause or job.flags.resume %}
+                <form method="post" action="/queue/job">
+                  <input type="hidden" name="printer" value="{{ job.printer }}">
+                  <input type="hidden" name="job_id" value="{{ job.id }}">
+                  <input type="hidden" name="action" value="{{ 'resume' if job.flags.resume else 'pause' }}">
+                  <button class="btn quiet" type="submit">{{ "Resume" if job.flags.resume else "Pause" }}</button>
+                </form>
+                {% endif %}
+                {% if job.flags.cancel %}
+                <form method="post" action="/queue/job">
+                  <input type="hidden" name="printer" value="{{ job.printer }}">
+                  <input type="hidden" name="job_id" value="{{ job.id }}">
+                  <input type="hidden" name="action" value="cancel">
+                  <button class="btn bad" type="submit">Remove</button>
+                </form>
+                {% endif %}
+                {% endif %}
+              </div>
+            </td>
+          </tr>
+          {% else %}
+          <tr><td class="empty" colspan="6">Nothing is waiting.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div class="tab-panel" role="tabpanel" data-panel="history" hidden>
+      <table class="jobs">
+        <thead>
+          <tr><th>Waiting in</th><th>User</th><th>Document</th><th>Status</th><th>When</th></tr>
+        </thead>
+        <tbody class="paged">
+          {% for job in copier.history %}
+          <tr>
+            <td data-label="Waiting in">{{ job.place }}</td>
+            <td data-label="User">
+              <span class="who">{{ job.user }}</span>
+              {% if job.computer %}<span class="where">{{ job.computer }}</span>{% endif %}
+            </td>
+            <td data-label="Document">{{ job.document }}</td>
+            <td data-label="Status">{{ job.status }}{% if job.detail %} · {{ job.detail }}{% endif %}</td>
+            <td data-label="When">{{ job.submitted }}</td>
+          </tr>
+          {% else %}
+          <tr><td class="empty" colspan="5">No finished jobs from this copier.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+{% endfor %}
+{% else %}
+<section class="panel">
+  <p>No copiers on this host yet.</p>
+</section>
+{% endif %}
+</div>

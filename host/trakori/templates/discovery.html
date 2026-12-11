@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}Discovery · TraKoRi{% endblock %}
+{% block content %}
+<section class="hero">
+  <div>
+    <p class="eyebrow">Office network</p>
+    <h1>Find copiers</h1>
+    <p>Search the office network from this computer. TraKoRi reads each copier's model, serial, trays, and toner.</p>
+  </div>
+</section>
+<section class="panel {{ 'scanning' if job and job.status not in ('DONE', 'ERROR') else '' }}">
+  <form class="inline-form" method="post" action="/discover">
+    <label>Only this network (optional)
+      <input name="subnet" placeholder="192.168.1.0/24" value="{{ subnet or '' }}">
+    </label>
+    <p class="note">Leave empty to scan this PC's network.</p>
+    <label>SNMP password (community)
+      <input name="community" value="{{ community or 'public' }}">
+    </label>
+    <p class="note">Most copiers use public. Separate several with commas.</p>
+    <button class="btn" type="submit">Scan</button>
+  </form>
+  {% if notice %}<p class="flash">{{ notice }}</p>{% endif %}
+  {% if job_id %}
+  {% set prime = true %}
+  {% include "discovery_live.html" %}
+  {% elif not job %}
+  <p class="note">Copiers already on this host stay on <a href="/">Copiers</a>. A scan lists only new ones, and nothing is saved until you add it.</p>
+  {% endif %}
+</section>
+<section class="panel">
+  {% if removed %}
+  <h3>Hidden copiers</h3>
+  <p class="note">Show again clears the block. It returns on the next scan.</p>
+  <ul class="package-list">
+    {% for item in removed %}
+    <li>
+      <span>{{ item.label }}</span>
+      <form method="post" action="/discovery/restore">
+        <input type="hidden" name="removed_id" value="{{ item.id }}">
+        <button class="btn quiet" type="submit">Show again</button>
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</section>
+{% endblock %}

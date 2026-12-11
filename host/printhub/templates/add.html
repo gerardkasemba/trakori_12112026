@@ -1,0 +1,9 @@
+{% extends 'base.html' %}
+{% block title %}Add printers{% endblock %}
+{% block content %}
+{% set pick_label = 'Add' %}
+{% macro pick_url(d) %}{{ url_for('add_form', key=device_key(d)) }}{% endmacro %}
+<div class="pagehead"><div><h1>Add printers</h1><p class="muted">Pick a copier. The hub keeps the driver, and computers find the name you give it.</p></div></div>
+{% include '_scan.html' %}
+{% endblock %}
+{% block scripts %}{% include '_scan_js.html' %}{% endblock %}

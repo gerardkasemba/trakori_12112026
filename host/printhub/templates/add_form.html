@@ -1,0 +1,37 @@
+{% extends 'base.html' %}
+{% block title %}Name this printer{% endblock %}
+{% block content %}
+<div class="pagehead"><div><h1>Name this printer</h1><p class="muted">{{ d.make_model }} at {{ d.host }}</p></div></div>
+<section class="sheet">
+  <form method="post" class="stack">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <div>
+      <label for="name">Name employees will see</label>
+      <input id="name" class="big" type="text" name="name" value="" placeholder="Main Copier" maxlength="60" required autofocus>
+      <span class="hint">Use what people call it: Main Copier, Reception, Accounting. Not the model number.</span>
+    </div>
+    <div>
+      <label for="loc">Location <span class="hint" style="display:inline">optional</span></label>
+      <input id="loc" type="text" name="location" placeholder="Second floor, by the kitchen" maxlength="80">
+    </div>
+    <p class="note" style="margin:0">Windows finds this name under Add device and uses the Windows driver package saved for this brand. Mac, iPhone, and iPad find the name in the print dialog.</p>
+    <label class="check"><input type="checkbox" name="test" value="1" checked> Print a test page after adding</label>
+    <div class="actions">
+      <button class="btn" type="submit" data-busy="Setting up…">Add printer</button>
+      <a href="{{ url_for('add') }}">Back to results</a>
+    </div>
+  </form>
+</section>
+<section class="sheet">
+  <h3>What TrakoRi found</h3>
+  <dl class="facts small">
+    <dt>Model</dt><dd>{{ d.make_model }}</dd>
+    <dt>Address</dt><dd>{{ d.host }}</dd>
+    <dt>Connections</dt><dd>{% set opts = [] %}{% if d.ipp_port %}{% set _ = opts.append('IPP on port ' ~ d.ipp_port) %}{% endif %}{% if 9100 in (d.raw_ports or []) %}{% set _ = opts.append('TCP/IP on port 9100') %}{% endif %}{% if 515 in (d.raw_ports or []) %}{% set _ = opts.append('LPD on port 515') %}{% endif %}{{ opts | join(', ') or 'None detected' }}</dd>
+    {% if d.serial %}<dt>Serial</dt><dd>{{ d.serial }}</dd>{% endif %}
+    {% if d.uuid %}<dt>Device ID</dt><dd>{{ d.uuid }}</dd>{% endif %}
+    {% if d.mac %}<dt>MAC</dt><dd>{{ d.mac }}</dd>{% endif %}
+    <dt>Found by</dt><dd>{{ d.sources | join(', ') }}</dd>
+  </dl>
+</section>
+{% endblock %}

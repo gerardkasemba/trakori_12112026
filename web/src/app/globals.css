@@ -1,0 +1,69 @@
+@import "tailwindcss";
+@import "@fontsource-variable/inter";
+@import "@fontsource/space-grotesk/500.css";
+@import "@fontsource/space-grotesk/600.css";
+
+/* TraKoRi brand: ink, cream paper and olive, as in the host app and logo. */
+@theme {
+  --font-sans: "Inter Variable", "Segoe UI", system-ui, sans-serif;
+  --font-display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+
+  --color-ink: #1c2430;
+  --color-muted: #545e6c;
+  --color-paper: #f3efe6;
+  --color-card: #fffdf8;
+  --color-line: #e3dccf;
+  --color-soft: #efe8da;
+  --color-olive: #3d5a2c;
+  --color-olive-dark: #2e4521;
+  --color-olive-light: #a9c48f;
+  --color-good: #1f7a45;
+  --color-warn: #8a5a00;
+  --color-bad: #b42318;
+}
+
+@layer base {
+  html {
+    color: var(--color-ink);
+    background: var(--color-paper);
+  }
+  h1, h2, h3 {
+    font-family: var(--font-display);
+    letter-spacing: -0.01em;
+    text-wrap: balance;
+  }
+  p {
+    text-wrap: pretty;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-olive);
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  .btn {
+    @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-4 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60;
+  }
+  .btn-primary {
+    @apply bg-olive text-white hover:bg-olive-dark;
+  }
+  .btn-secondary {
+    @apply border border-line bg-card text-ink hover:bg-soft;
+  }
+  .btn-danger {
+    @apply border border-bad/30 bg-card text-bad hover:bg-bad/5;
+  }
+  .card {
+    @apply rounded-2xl border border-line bg-card;
+  }
+  .input {
+    @apply min-h-11 w-full rounded-lg border border-line bg-white px-3 text-sm text-ink placeholder:text-muted/70 focus:border-olive focus:outline-none;
+  }
+  .label {
+    @apply mb-1.5 block text-sm font-medium text-ink;
+  }
+  .eyebrow {
+    @apply text-xs font-semibold uppercase tracking-wider text-muted;
+  }
+}

@@ -1,0 +1,41 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import print_setup %}
+{% block title %}Replace device{% endblock %}
+{% block content %}
+{% set pick_label = 'Use this device' %}
+{% set allow_existing = false %}
+{% set back = url_for('replace', pid=p.id) %}
+{% macro pick_url(d) %}#confirm-{{ device_key(d) | replace('.', '-') }}{% endmacro %}
+<div class="pagehead">
+  <div>
+    <h1>Replace the device behind {{ p.name }}</h1>
+    <p class="muted">Computers keep printing to “{{ p.name }}”. Only the machine it sends to changes, so nobody needs to reinstall anything.</p>
+  </div>
+</div>
+<section class="sheet">
+  <dl class="facts">
+    <dt>Current device</dt><dd><strong>{{ p.make_model }}</strong> at {{ p.host }}</dd>
+  </dl>
+</section>
+{% include '_scan.html' %}
+{% if scan.state == 'done' %}
+  {% for d in scan.devices if not d.existing %}
+  <section class="sheet confirm" id="confirm-{{ device_key(d) | replace('.', '-') }}">
+    <h2>Replace with {{ d.make_model }}</h2>
+    <p class="muted">{{ p.make_model }} at {{ p.host }} will be replaced by {{ d.make_model }} at {{ d.host }}.</p>
+    <form method="post" enctype="multipart/form-data" action="{{ url_for('replace_do', pid=p.id, key=device_key(d)) }}" class="stack">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      {{ print_setup(d, defaults_for(d), library) }}
+      <div class="actions">
+        <button class="btn" type="submit" data-busy="Replacing…">Replace device</button>
+        <a href="{{ url_for('printer', pid=p.id) }}">Cancel</a>
+      </div>
+    </form>
+  </section>
+  {% endfor %}
+{% endif %}
+{% endblock %}
+{% block scripts %}
+<style>.confirm { display: none; } .confirm:target { display: block; }</style>
+{% include '_scan_js.html' %}
+{% endblock %}

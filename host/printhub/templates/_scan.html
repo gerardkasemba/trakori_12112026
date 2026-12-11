@@ -1,0 +1,47 @@
+{# Shared by "Add printers" and "Replace device". Expects: scan, pick_url(d), pick_label, back #}
+<section class="sheet" id="scan">
+  {% if scan.state == 'running' %}
+    <div class="scanning" role="status"><span class="paper" aria-hidden="true"></span><span id="scan-text">Looking for printers on this network…</span></div>
+    <p class="muted small" style="margin: 0.75rem 0 0">This takes up to a minute on a busy network.</p>
+  {% elif scan.state == 'idle' %}
+    <h2>Find printers on this network</h2>
+    <p class="muted">TrakoRi checks every address on the local network for printers and copiers.</p>
+    <form method="post" action="{{ url_for('scan') }}" id="scan-form"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn" type="submit">Find printers</button></form>
+  {% elif scan.state == 'error' %}
+    <h2>The scan didn't finish</h2>
+    <p class="muted">{{ scan.error }}</p>
+    <form method="post" action="{{ url_for('scan') }}" id="scan-form"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn" type="submit">Scan again</button></form>
+  {% else %}
+    <div class="pagehead" style="margin-bottom: 0.5rem">
+      <h2>{{ scan.devices | length }} printer{{ '' if scan.devices | length == 1 else 's' }} found</h2>
+      <form method="post" action="{{ url_for('scan') }}" id="scan-form"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn secondary small" type="submit">Scan again</button></form>
+    </div>
+    {% if scan.devices %}
+    <ul class="found">
+      {% for d in scan.devices %}
+      <li>
+        <div>
+          <div class="model">{{ d.make_model }}{% if d.driverless %}<span class="tag good">Driverless</span>{% endif %}</div>
+          <div class="meta">{{ d.host }}{% if d.port not in (631, 9100) %}:{{ d.port }}{% endif %}{% if d.serial %}, serial {{ d.serial }}{% endif %}{% if d.existing %}, already added as {{ d.existing.name }}{% endif %}</div>
+        </div>
+        {% if not d.existing or allow_existing %}
+          <a class="btn small {{ 'secondary' if d.existing else '' }}" href="{{ pick_url(d) }}">{{ pick_label }}</a>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+      <p class="muted">No printers answered. Check that the printers are on and connected to the same network as TrakoRi, or enter an address below.</p>
+    {% endif %}
+  {% endif %}
+</section>
+<section class="sheet">
+  <h3>Printer not listed?</h3>
+  <p class="muted small">Enter the IP address from the printer's network settings page.</p>
+  <form method="post" action="{{ url_for('add_manual') }}" class="inline-form">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    {% if back %}<input type="hidden" name="back" value="{{ back }}">{% endif %}
+    <input type="text" name="address" placeholder="192.168.1.50" inputmode="decimal" aria-label="Printer IP address" required>
+    <button class="btn secondary" type="submit" data-busy="Checking…">Check address</button>
+  </form>
+</section>

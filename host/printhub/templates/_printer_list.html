@@ -1,0 +1,17 @@
+{% from '_macros.html' import toner_bars, health_text %}
+<ul class="printer-list">
+{% for p in printers %}
+  <li class="printer {{ p.health }}">
+    <div>
+      <a class="printer-name" href="{{ url_for('printer', pid=p.id) }}">{{ p.name }}</a>
+      <div class="device-line"><strong>{{ p.make_model or 'Unknown device' }}</strong> · {{ p.host }}{% if p.location %} · {{ p.location }}{% endif %}</div>
+      <div class="device-line">{{ p.job_count }} job{{ '' if p.job_count == 1 else 's' }} waiting · {{ p.driver_label }}</div>
+    </div>
+    <div class="printer-side">
+      <span class="health {{ p.health }}">{{ health_text(p) }}</span>
+      {{ toner_bars((p.status or {}).get('supplies', [])) }}
+    </div>
+    {% if p.problems %}<ul class="problems">{% for x in p.problems %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+  </li>
+{% endfor %}
+</ul>

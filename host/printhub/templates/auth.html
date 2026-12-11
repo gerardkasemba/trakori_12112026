@@ -1,0 +1,50 @@
+{% extends 'base.html' %}
+{% block title %}{{ 'Welcome' if mode == 'welcome' else ('Reset password' if mode == 'recover' else 'Sign in') }}{% endblock %}
+{% block content %}
+<div class="auth">
+  <section class="sheet">
+    {% if mode == 'welcome' %}
+      <h1>Welcome to TrakoRi</h1>
+      <p class="muted">Create a technician password. You'll use it to manage printers on this hub; employees never need it. A recovery password is shown once, in case this one is forgotten.</p>
+      <form method="post" class="stack">
+        <div><label for="pw">Password</label><input id="pw" type="password" name="password" autocomplete="new-password" minlength="8" required autofocus><span class="hint">At least 8 characters.</span></div>
+        <div><label for="pw2">Confirm password</label><input id="pw2" type="password" name="confirm" autocomplete="new-password" required></div>
+        <div><button class="btn" type="submit">Create password</button></div>
+      </form>
+      <form method="post" action="{{ url_for('welcome_restore') }}" enctype="multipart/form-data" class="stack" style="margin-top: 1.5rem">
+        <div><label for="bk">Or restore a backup</label><input id="bk" type="file" name="backup" accept=".zip" required>
+          <span class="hint">From another TrakoRi. You then sign in with that hub's password.</span></div>
+        <div><button class="btn secondary" type="submit">Restore backup</button></div>
+      </form>
+    {% elif mode == 'recover' %}
+      <h1>Reset the technician password</h1>
+      {% if recovery_missing %}
+        <p class="muted">This hub has no recovery password. Sign in, and TrakoRi will ask you to create one.</p>
+        <p><a href="{{ url_for('login') }}">Back to sign in</a></p>
+      {% else %}
+        <p class="muted">Enter the recovery password you wrote down, then choose a new technician password.</p>
+        <form method="post" class="stack">
+          <div><label for="rc">Recovery password</label><input id="rc" type="text" name="recovery" autocomplete="off" required autofocus></div>
+          <div><label for="pw">New password</label><input id="pw" type="password" name="password" autocomplete="new-password" minlength="8" required><span class="hint">At least 8 characters.</span></div>
+          <div><label for="pw2">Confirm password</label><input id="pw2" type="password" name="confirm" autocomplete="new-password" required></div>
+          <div><button class="btn" type="submit">Reset password</button></div>
+        </form>
+        <p class="hint"><a href="{{ url_for('login') }}">Back to sign in</a></p>
+      {% endif %}
+    {% else %}
+      <h1>Sign in</h1>
+      <p class="muted">Enter the technician password for {{ status.hostname }}.</p>
+      <form method="post" class="stack">
+        <div><label for="pw">Password</label><input id="pw" type="password" name="password" autocomplete="current-password" required autofocus></div>
+        <div><button class="btn" type="submit" data-busy="Signing in…">Sign in</button></div>
+      </form>
+      <p class="hint"><a href="{{ url_for('login_recover') }}">Forgot the password? Use the recovery password</a></p>
+    {% endif %}
+  </section>
+  <dl class="facts small">
+    <dt>Network</dt><dd>{{ status.ip or 'Not connected' }}</dd>
+    <dt>Internet</dt><dd>{{ 'Connected' if status.internet else 'Not connected' }}</dd>
+    <dt>Version</dt><dd>{{ version }}</dd>
+  </dl>
+</div>
+{% endblock %}

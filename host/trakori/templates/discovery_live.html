@@ -1,0 +1,50 @@
+<div id="scan-log" {% if job and job.status not in ("DONE", "ERROR") %}hx-get="/discover/job/{{ job_id }}" hx-trigger="{{ 'load, every 1s' if prime else 'every 1s' }}" hx-swap="outerHTML"{% endif %}>
+{% if job %}
+  {% set progress = namespace(line="") %}
+  {% for line in job.events %}
+  {% if line.startswith("Checked ") or line.startswith("Scanning ") %}{% set progress.line = line %}{% endif %}
+  {% endfor %}
+  {% if job.status == "ERROR" %}
+  <p class="flash bad">The scan stopped before it finished. Try again, or type the copier's network.</p>
+  {% elif job.status == "DONE" %}
+  <p class="flash">Scan finished.</p>
+  {% else %}
+  <p class="flash">{% if progress.line.startswith("Checked ") %}Scanning… {{ progress.line[8:].split(" · ")|first }} checked{% else %}{{ progress.line or "Scanning…" }}{% endif %}</p>
+  {% endif %}
+  {% if job.events %}
+  {% if job.events|length > 40 %}<p class="note">Showing the latest 40 lines of this scan.</p>{% endif %}
+  <ul class="log live">
+    {% for line in job.events[-40:] %}
+    <li>{{ line }}</li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  {% if job.status == "DONE" %}
+  {% if job.candidates %}
+  <p>Found {{ job.candidates|length }} printer{{ "" if job.candidates|length == 1 else "s" }}. Tick the copiers to add.</p>
+  <form method="post" action="/discovery/add">
+    <input type="hidden" name="job" value="{{ job_id }}">
+    <ul class="package-list">
+      {% for item in job.candidates %}
+      <li>
+        <label>
+          <input type="checkbox" name="pick" value="{{ item.id }}" {% if item.suggested %}checked{% endif %}>
+          <strong>{{ item.brand }} {{ item.model }}</strong>
+          <span>{{ item.ip_address }}</span>
+        </label>
+      </li>
+      {% endfor %}
+    </ul>
+    <button class="btn" type="submit">Add selected</button>
+  </form>
+  {% else %}
+  <p>No new copiers. The ones already on this host stay on <a href="/">Copiers</a>.</p>
+  {% endif %}
+  {% if job.already %}
+  <p class="note">{{ job.already }} {{ "was" if job.already == 1 else "were" }} already on this host.</p>
+  {% endif %}
+  {% endif %}
+{% else %}
+  <p>That scan is no longer available.</p>
+{% endif %}
+</div>

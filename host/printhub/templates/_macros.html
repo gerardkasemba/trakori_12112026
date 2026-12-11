@@ -1,0 +1,106 @@
+{% macro toner_class(s) -%}
+  {%- set n = (s.name ~ ' ' ~ (s.color or '')).lower() -%}
+  {%- if 'cyan' in n or '#00ffff' in n %}c{% elif 'magenta' in n or '#ff00ff' in n %}m{% elif 'yellow' in n or '#ffff00' in n %}y{% else %}k{% endif -%}
+{%- endmacro %}
+
+{% macro toner_bars(supplies) %}
+  {% set shown = supplies | selectattr('level', 'ne', none) | list %}
+  {% if shown %}
+  <div class="toner" role="img" aria-label="{% for s in shown %}{{ s.name }} {{ s.level }}%{{ ', ' if not loop.last }}{% endfor %}">
+    {% for s in shown[:4] %}
+      <div class="bar" title="{{ s.name }}: {{ s.level }}%"><div class="fill {{ toner_class(s) }}" style="height: {{ [s.level, 3] | max }}%"></div></div>
+    {% endfor %}
+  </div>
+  {% endif %}
+{% endmacro %}
+
+{% macro health_text(p) -%}
+  {%- if p.health == 'ready' %}Ready{% elif p.health == 'offline' %}Not responding{% elif p.health == 'error' %}Needs attention{% else %}Ready, with warnings{% endif -%}
+{%- endmacro %}
+
+{% macro print_setup(dev, defaults, library, show_legend=True) %}
+{#
+  How TrakoRi sends jobs to the device (connection) and how it prepares them (driver).
+  dev: needs ipp_port, raw_ports.  defaults: kind, library_id, builtin, connection.
+#}
+{% set has_ipp = dev.ipp_port %}
+{% set raw = dev.raw_ports or [] %}
+<fieldset class="setup-group">
+  <legend class="{{ '' if show_legend else 'sr-only' }}">On employees' computers</legend>
+  <label class="radio-card"><input type="radio" name="client_mode" value="simple" {% if defaults.client_mode != 'full' %}checked{% endif %}>
+    <strong>Simple</strong><span>Nothing to install. Windows uses its built-in driver. The Features page lists what that dialog will show, including staple, hole punch, and trays when the driver file has them.</span></label>
+  <label class="radio-card"><input type="radio" name="client_mode" value="full" {% if defaults.client_mode == 'full' %}checked{% endif %}>
+    <strong>Full features</strong><span>The computer uses the manufacturer's Windows driver, so the print dialog has the options that driver offers, including stapling and trays. The dealer setup installs the saved driver silently, then connects the printer. Choose TCP/IP or LPD below.</span>
+    <span class="inline-field wide"><span class="cap">Windows driver</span><input aria-label="Windows driver name" type="text" name="windows_driver" value="{{ defaults.windows_driver or '' }}" placeholder="Kyocera TASKalfa 3554ci KX" maxlength="120"></span></label>
+  <div>
+    <label>Note for this model
+    <textarea name="model_note" maxlength="500" placeholder="Stapling works with the Windows driver. Driverless does not.">{{ defaults.model_note or '' }}</textarea></label>
+    <span class="hint">Shown the next time this model is added, so the next install starts from what you learned.</span>
+  </div>
+</fieldset>
+<fieldset class="setup-group">
+  <legend class="{{ '' if show_legend else 'sr-only' }}">Connection</legend>
+  <label class="radio-card {{ 'unavailable' if not has_ipp }}"><input type="radio" name="connection" value="ipp" {% if defaults.connection == 'ipp' %}checked{% endif %} {% if not has_ipp %}disabled{% endif %}>
+    <strong>IPP</strong><span>{% if has_ipp %}The modern standard. Required for driverless printing.{% else %}This device doesn't answer IPP.{% endif %}</span></label>
+  <label class="radio-card"><input type="radio" name="connection" value="socket" {% if defaults.connection == 'socket' %}checked{% endif %}>
+    <strong>TCP/IP (raw){% if 9100 in raw %} <span class="tag good">Port 9100 open</span>{% endif %}</strong>
+    <span>Sends jobs straight to the copier's print port. Use it when IPP printing fails; nearly every copier supports it.</span>
+    <span class="inline-field"><span class="cap">Port</span><input aria-label="TCP/IP port" type="text" name="raw_port" value="{{ defaults.raw_port or 9100 }}" inputmode="numeric" maxlength="5" size="6"></span></label>
+  <label class="radio-card"><input type="radio" name="connection" value="lpd" {% if defaults.connection == 'lpd' %}checked{% endif %}>
+    <strong>LPD{% if 515 in raw %} <span class="tag good">Port 515 open</span>{% endif %}</strong>
+    <span>An older TCP/IP method some copiers still prefer.</span>
+    <span class="inline-field"><span class="cap">Queue name</span><input aria-label="LPD queue name" type="text" name="lpd_queue" value="{{ defaults.lpd_queue or 'lp' }}" maxlength="64" size="10"></span></label>
+  {% if has_ipp %}<p class="hint" style="margin:0">Toner and error status are read over IPP with any connection.</p>{% endif %}
+</fieldset>
+
+<fieldset class="setup-group driver-group">
+  <legend class="{{ '' if show_legend else 'sr-only' }}">Driver on this hub</legend>
+  <label class="radio-card {{ 'unavailable' if not has_ipp }}"><input type="radio" name="driver" value="everywhere" {% if defaults.kind == 'everywhere' %}checked{% endif %} {% if not has_ipp %}disabled{% endif %}>
+    <strong>Driverless</strong><span>Best for modern devices over IPP. Duplex, color and paper size work automatically.</span></label>
+  <label class="radio-card"><input type="radio" name="driver" value="library" {% if defaults.kind == 'library' %}checked{% endif %} {% if not library %}disabled{% endif %}>
+    <strong>Driver from library</strong>
+    {% if library %}
+      <span>Manufacturer and built-in drivers installed on this hub. Unlocks stapling, trays and department codes.</span>
+      <span class="inline-field wide"><select name="driver_id" aria-label="Driver from library">
+        {% for d in library %}<option value="{{ d.id }}" {% if d.id == defaults.library_id %}selected{% endif %}>{{ d.name }}{% if d.missing_filters %} (needs extra software){% endif %}</option>{% endfor %}
+      </select></span>
+    {% else %}
+      <span>No drivers yet. <a href="{{ url_for('drivers_page') }}">Add a manufacturer driver</a>.</span>
+    {% endif %}
+  </label>
+  {% if defaults.builtin %}
+  <label class="radio-card"><input type="radio" name="driver" value="builtin" {% if defaults.kind == 'builtin' %}checked{% endif %}>
+    <strong>Built-in driver for this model</strong><span>Already on the hub; no download needed.</span>
+    <span class="inline-field wide"><select name="builtin_ref" aria-label="Built-in driver">
+      {% for b in defaults.builtin %}<option value="{{ b.ref }}">{{ b.name }}</option>{% endfor %}
+    </select></span>
+  </label>
+  {% endif %}
+  <label class="radio-card"><input type="radio" name="driver" value="generic-ps" {% if defaults.kind == 'generic-ps' %}checked{% endif %}>
+    <strong>Generic PostScript</strong><span>Works with most copiers. No finishing options.</span></label>
+  <label class="radio-card"><input type="radio" name="driver" value="generic-pcl" {% if defaults.kind == 'generic-pcl' %}checked{% endif %}>
+    <strong>Generic PCL</strong><span>For printers without PostScript.</span></label>
+  <label class="radio-card"><input type="radio" name="driver" value="upload">
+    <strong>Upload a driver file</strong><span>A single .ppd file. For full manufacturer packages, use the <a href="{{ url_for('drivers_page') }}">Drivers</a> page.</span>
+    <span class="inline-field wide"><input type="file" name="ppd" accept=".ppd,.gz,.PPD" aria-label="Driver file"></span></label>
+</fieldset>
+<script>
+if (!window.__printHubClientMode) {
+  window.__printHubClientMode = true;
+  function syncClientMode(form) {
+    var picked = form.querySelector('input[name=client_mode]:checked');
+    var full = picked && picked.value === 'full';
+    var group = form.querySelector('.driver-group');
+    if (!group) return;
+    group.style.opacity = full ? '0.5' : '';
+    group.querySelectorAll('input, select').forEach(function (el) { el.disabled = !!full; });
+  }
+  function syncAll() { document.querySelectorAll('form').forEach(syncClientMode); }
+  document.addEventListener('change', function (e) {
+    if (e.target && e.target.name === 'client_mode' && e.target.form) syncClientMode(e.target.form);
+  });
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', syncAll);
+  else syncAll();
+}
+</script>
+{% endmacro %}

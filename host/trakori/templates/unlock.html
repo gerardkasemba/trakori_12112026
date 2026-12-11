@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Sign in · TraKoRi{% endblock %}
+{% block content %}
+{% if notice %}<p class="flash {{ 'bad' if notice_bad else '' }}">{{ notice }}</p>{% endif %}
+<section class="panel">
+  <div class="welcome">
+    <h1>Welcome to TraKoRi</h1>
+  </div>
+  {% if account_ready %}
+  <form method="post" action="/scans/unlock">
+    <input type="hidden" name="next" value="{{ next }}">
+    <label>Username <input name="username" autocomplete="username" required></label>
+    <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+    <div class="form-actions">
+      <button class="btn" type="submit">Sign in</button>
+      <a href="/recover">Forgot password</a>
+    </div>
+    <p class="session-note">This session stays open for 12 hours.</p>
+  </form>
+  {% else %}
+  <h2>Name this sign-in</h2>
+  <p class="note">This computer already has a password. Enter it, choose a username, and TraKoRi will show a recovery code once.</p>
+  <form method="post" action="/scans/unlock">
+    <input type="hidden" name="next" value="{{ next }}">
+    <label>Username <input name="username" autocomplete="username" required></label>
+    <label>Current password <input name="password" type="password" autocomplete="current-password" required></label>
+    <button class="btn" type="submit">Save username</button>
+  </form>
+  {% endif %}
+</section>
+{% endblock %}

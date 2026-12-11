@@ -1,0 +1,28 @@
+{% extends 'base.html' %}
+{% block title %}Recovery password{% endblock %}
+{% block content %}
+<div class="auth wide">
+  <section class="sheet">
+    {% if mode == 'create' %}
+      <h1>Recovery password</h1>
+      <p class="muted">This hub has a technician password but no recovery password. Create one now. It is the way back in if the technician password is forgotten.</p>
+      <form method="post" class="stack">
+        <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+        <div><button class="btn" type="submit">Create recovery password</button></div>
+      </form>
+    {% elif code %}
+      <h1>Write down this recovery password</h1>
+      <p class="muted">This is the only copy. TrakoRi cannot show it again. Keep it somewhere safe, away from the hub.</p>
+      <p class="recovery-code">{{ code }}</p>
+      <form method="post" class="stack">
+        <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+        <div><button class="btn" type="submit">I've written it down</button></div>
+      </form>
+    {% else %}
+      <h1>Recovery password</h1>
+      <p class="muted">A recovery password is already saved. It cannot be shown again. You can replace it from Settings.</p>
+      <p><a href="{{ url_for('dashboard') }}">Continue</a></p>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}
