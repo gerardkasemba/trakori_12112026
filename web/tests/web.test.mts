@@ -11,6 +11,7 @@ const { safeNext } = await import("../src/lib/redirects");
 const { connectionOf, lowSupplies } = await import("../src/lib/format");
 const { clientAddress, resetLimits, tooMany } = await import("../src/lib/rate-limit");
 const { knownBrand, sameBrand } = await import("../src/lib/driver-brands");
+const { PUBLIC_PATHS, absoluteUrl, pageMetadata } = await import("../src/lib/seo");
 
 test("access codes look like TK-XXXX-XXXX-XXXX and are unique", () => {
   const seen = new Set<string>();
@@ -439,6 +440,18 @@ test("integration health keys a Savin with Ricoh and colors a failed read as dri
     { capability: "address_read", result: "skip", detail: "", ran_at: "" },
   ]), "partial");
   assert.equal(driftFingerprint("dealer", "ricoh", "1.14", "address_read"), "drift:dealer:ricoh:1.14:address_read");
+});
+
+test("public pages have a canonical path and private pages stay out of search", () => {
+  assert.deepEqual([...PUBLIC_PATHS], ["/", "/about", "/pricing", "/join", "/office/signup"]);
+  assert.equal(absoluteUrl("/about").endsWith("/about"), true);
+  const about = pageMetadata({ title: "About", description: "About TraKoRi", path: "/about" });
+  assert.equal(about.alternates?.canonical, "/about");
+  assert.equal(about.openGraph?.title, "About · TraKoRi");
+  const image = Array.isArray(about.openGraph?.images) ? about.openGraph.images[0] : about.openGraph?.images;
+  assert.equal(typeof image === "object" && image && "url" in image ? image.url : image, "/opengraph-image");
+  const hidden = pageMetadata({ title: "Admin", description: "Admin", path: "/admin", index: false });
+  assert.deepEqual(hidden.robots, { index: false, follow: false });
 });
 
 test("a check-in may include separate black and color counts", () => {

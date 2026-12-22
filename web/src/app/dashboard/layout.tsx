@@ -1,7 +1,11 @@
+import type { Metadata } from "next";
 import { DashboardNav, type NavGroup } from "@/components/dashboard-nav";
 import { requireDealer } from "@/lib/dealer";
 import { canBill, canEditClients, canManageTeam, canShip } from "@/lib/roles";
+import { privateMetadata } from "@/lib/seo";
 import { createClient } from "@/lib/supabase/server";
+
+export const metadata: Metadata = privateMetadata("Dealer dashboard", "/dashboard");
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const { dealer, email, isAdmin, role } = await requireDealer();

@@ -7,9 +7,10 @@ import { shareCodeFor } from "@/lib/office-billing";
 import { money } from "@/lib/plan-change";
 import { senderView, tenantFromOffice } from "@/lib/scan-send";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { privateMetadata } from "@/lib/seo";
 import { checkScanDomain, removeScanDomain, startScanDomain } from "./scan-actions";
 
-export const metadata: Metadata = { title: "Your plan" };
+export const metadata: Metadata = privateMetadata("Your plan", "/account");
 
 export default async function AccountPage({ searchParams }: { searchParams: Promise<{ paid?: string; billing?: string; scan?: string }> }) {
   const query = await searchParams;

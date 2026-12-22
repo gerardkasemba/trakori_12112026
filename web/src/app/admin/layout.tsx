@@ -1,8 +1,11 @@
+import type { Metadata } from "next";
 import { DashboardNav, type NavGroup } from "@/components/dashboard-nav";
 import { requireAdmin } from "@/lib/dealer";
+import { privateMetadata } from "@/lib/seo";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
+export const metadata: Metadata = privateMetadata("Admin", "/admin");
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   const session = await requireAdmin();

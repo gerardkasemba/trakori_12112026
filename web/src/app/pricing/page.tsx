@@ -5,8 +5,13 @@ import { benefitLines, loadPlanCopy } from "@/lib/plan-benefits";
 import { money } from "@/lib/plan-change";
 import { stripeReady } from "@/lib/stripe-rest";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { pageMetadata } from "@/lib/seo";
 
-export const metadata: Metadata = { title: "Pricing" };
+export const metadata: Metadata = pageMetadata({
+  title: "Pricing",
+  description: "Start TraKoRi with a free trial, then keep the office on the free plan or a paid office plan.",
+  path: "/pricing",
+});
 
 type Plan = {
   id: string;

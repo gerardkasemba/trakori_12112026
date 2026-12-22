@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { SiteHeader } from "@/components/site-header";
+import { pageMetadata } from "@/lib/seo";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = pageMetadata({
   title: "About",
   description: "TraKoRi was built by Gerard Kasemba, a field technician who saw the same office printing problems every day.",
-};
+  path: "/about",
+});
 
 const problems = [
   ["“The printer is offline.”", "The copier got a new network address overnight, and every computer lost it."],

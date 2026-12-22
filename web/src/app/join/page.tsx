@@ -1,8 +1,13 @@
 import type { Metadata } from "next";
 import { SiteHeader } from "@/components/site-header";
+import { pageMetadata } from "@/lib/seo";
 import { JoinForm } from "./join-form";
 
-export const metadata: Metadata = { title: "Become a dealer" };
+export const metadata: Metadata = pageMetadata({
+  title: "Become a dealer",
+  description: "Apply to become a TraKoRi dealer and manage client copiers, alerts, and scan-to-email from one dashboard.",
+  path: "/join",
+});
 
 export default async function JoinPage({ searchParams }: { searchParams: Promise<{ missing?: string }> }) {
   const { missing } = await searchParams;

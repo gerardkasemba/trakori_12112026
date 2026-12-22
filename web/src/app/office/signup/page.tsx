@@ -1,8 +1,13 @@
 import type { Metadata } from "next";
 import { AuthShell } from "@/components/auth-shell";
+import { pageMetadata } from "@/lib/seo";
 import { OfficeSignupForm } from "./signup-form";
 
-export const metadata: Metadata = { title: "Office sign up" };
+export const metadata: Metadata = pageMetadata({
+  title: "Office sign up",
+  description: "Create a TraKoRi office account for a business that runs TraKoRi on its own computer.",
+  path: "/office/signup",
+});
 
 export default function OfficeSignupPage() {
   return (

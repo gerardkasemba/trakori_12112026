@@ -2,16 +2,21 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { IBM_Plex_Sans, Sora } from "next/font/google";
 import { HomeHeader } from "@/components/home-header";
+import { JsonLd } from "@/components/json-ld";
 import { Logo } from "@/components/logo";
 import { downloadUnixUrl, downloadWindowsUrl } from "@/lib/env";
+import { SITE_DESCRIPTION, SITE_NAME, SITE_TAGLINE, pageMetadata } from "@/lib/seo";
 
 const sora = Sora({ subsets: ["latin"], weight: ["500", "600", "700"], variable: "--font-home-display" });
 const plex = IBM_Plex_Sans({ subsets: ["latin"], weight: ["400", "500", "600"], variable: "--font-home-body" });
 
 export const metadata: Metadata = {
-  title: { absolute: "TraKoRi, Make every copier in the office just work" },
-  description:
-    "TraKoRi runs on one office computer and makes copiers of any brand print, scan to email, and share one address book.",
+  ...pageMetadata({
+    title: `${SITE_NAME} · ${SITE_TAGLINE}`,
+    description: SITE_DESCRIPTION,
+    path: "/",
+  }),
+  title: { absolute: `${SITE_NAME} · ${SITE_TAGLINE}` },
 };
 
 const hero = [
@@ -43,6 +48,7 @@ export default function Home() {
   const unix = downloadUnixUrl();
   return (
     <div className={`home-page ${sora.variable} ${plex.variable}`}>
+      <JsonLd />
       <HomeHeader />
       <main id="top">
         <section className="mx-auto grid max-w-6xl items-center gap-12 px-5 pt-16 pb-14 lg:grid-cols-2">
