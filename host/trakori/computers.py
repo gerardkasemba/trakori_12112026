@@ -49,8 +49,10 @@ def _usable(ip: str) -> bool:
 
 def gateways() -> set[str]:
     """The router addresses on this PC. They are not computers."""
-    if simulate() or not is_windows():
+    if simulate():
         return set()
+    if not is_windows():
+        return _unix_gateways()
     done = hidden_run(
         ["powershell", "-NoProfile", "-NonInteractive", "-Command",
          "(Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue).NextHop"],
@@ -64,7 +66,44 @@ def gateways() -> set[str]:
     return found
 
 
+def _unix_gateways() -> set[str]:
+    try:
+        done = hidden_run(["route", "-n", "get", "default"], capture_output=True, text=True, timeout=8)
+    except (OSError, TimeoutError):
+        done = None
+    found: set[str] = set()
+    text = (done.stdout or "") if done else ""
+    for line in text.splitlines():
+        if "gateway:" in line.lower():
+            hop = line.split(":", 1)[-1].strip()
+            if hop:
+                found.add(hop)
+    return found
+
+
+def _unix_neighbors() -> list[dict[str, str]]:
+    try:
+        done = hidden_run(["arp", "-an"], capture_output=True, text=True, timeout=15)
+    except (OSError, TimeoutError):
+        return []
+    found: list[dict[str, str]] = []
+    for line in (done.stdout or "").splitlines():
+        if "(" not in line or ")" not in line:
+            continue
+        ip = line.split("(", 1)[1].split(")", 1)[0]
+        mac = ""
+        if " at " in line:
+            mac = line.split(" at ", 1)[1].split(" ", 1)[0].replace("-", ":").lower()
+        if _usable(ip):
+            found.append({"ip": ip, "mac": mac if mac and "incomplete" not in mac else "", "state": "Reachable"})
+    skip = gateways()
+    nets = local_networks()
+    return [item for item in found if item["ip"] not in skip and (not nets or on_network(item["ip"], nets))]
+
+
 def _neighbors() -> list[dict[str, str]]:
+    if not is_windows():
+        return _unix_neighbors()
     script = (
         "Get-NetNeighbor -AddressFamily IPv4 | "
         "Where-Object { $_.State -eq 'Reachable' -or $_.State -eq 'Stale' } | "
@@ -120,13 +159,27 @@ def _ask(ip: str) -> tuple[bool, str]:
     if not ip.replace(".", "").isdigit():
         return False, ""
     try:
-        done = hidden_run(
-            ["ping", "-a", "-n", "1", "-w", "700", ip],
-            capture_output=True, text=True, timeout=3,
-        )
+        if is_windows():
+            done = hidden_run(
+                ["ping", "-a", "-n", "1", "-w", "700", ip],
+                capture_output=True, text=True, timeout=3,
+            )
+        else:
+            done = hidden_run(
+                ["ping", "-c", "1", "-t", "1", ip],
+                capture_output=True, text=True, timeout=3,
+            )
     except (OSError, TimeoutError):
         return False, ""
     text = done.stdout or ""
+    if not is_windows():
+        if done.returncode != 0:
+            return False, ""
+        try:
+            label = _host_label(socket.gethostbyaddr(ip)[0], ip)
+        except OSError:
+            label = ""
+        return True, label
     if done.returncode != 0 and "Reply from" not in text:
         return False, ""
     for line in text.splitlines():
@@ -183,7 +236,7 @@ def addresses_in(ip: str, prefix: int) -> list[str]:
 
 def office_addresses() -> list[str]:
     """Every address on each office subnet, not only the computers this PC talked to recently."""
-    if simulate() or not is_windows():
+    if simulate():
         return []
     try:
         import ifaddr
@@ -282,7 +335,7 @@ def _emit(text: str) -> None:
 
 def report_accounts(server: str) -> int:
     """Print the accounts on one computer, then exit. This must not start the host."""
-    ok, names = _enum_accounts(server) if is_windows() else (False, [])
+    ok, names = _enum_accounts(server) if is_windows() else _unix_accounts(server)
     text = "OK\n" if ok else "NO\n"
     if ok and names:
         text += "\n".join(names) + "\n"
@@ -507,8 +560,10 @@ def accounts_on(server: str) -> tuple[bool, list[str]]:
     the other computer will not answer the service account. That process only lists
     accounts. It does not open the host.
     """
-    if simulate() or not is_windows():
+    if simulate():
         return False, []
+    if not is_windows():
+        return _unix_accounts(server)
     if not str(server or "").strip():
         ok, names = _enum_accounts("")
         return ok, [name for name in names if keep_account(name)]
@@ -569,11 +624,64 @@ def _usable_self(ip: str) -> bool:
     return parts[3] not in {"0", "255"}
 
 
+def _unix_accounts(server: str) -> tuple[bool, list[str]]:
+    import shutil
+    rpc = shutil.which("rpcclient")
+    if not rpc:
+        for folder in ("/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin"):
+            candidate = Path(folder) / "rpcclient"
+            if candidate.is_file():
+                rpc = str(candidate)
+                break
+    if not rpc:
+        return False, []
+    target = str(server or "").strip() or "127.0.0.1"
+    try:
+        done = hidden_run(
+            [rpc, "-U", "%", "-N", target, "-c", "enumdomusers"],
+            capture_output=True, text=True, timeout=6,
+        )
+    except (OSError, TimeoutError):
+        return False, []
+    names: list[str] = []
+    for line in (done.stdout or "").splitlines():
+        if "user:[" not in line:
+            continue
+        name = line.split("user:[", 1)[1].split("]", 1)[0].strip()
+        if keep_account(name):
+            names.append(name)
+    if done.returncode != 0 and not names:
+        return False, []
+    return True, names
+
+
+def _unix_ping_sweep(ips: list[str]) -> set[str]:
+    found: set[str] = set()
+
+    def one(ip: str) -> str:
+        try:
+            done = hidden_run(["ping", "-c", "1", "-t", "1", ip], capture_output=True, text=True, timeout=3)
+        except (OSError, TimeoutError):
+            return ""
+        return ip if done.returncode == 0 else ""
+
+    pool = ThreadPoolExecutor(max_workers=32)
+    try:
+        for ip in pool.map(one, ips):
+            if ip:
+                found.add(ip)
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+    return found
+
+
 def _ping_sweep(ips: list[str]) -> set[str]:
     """Which of these addresses answer. One sweep, so the whole subnet stays bounded."""
     clean = [ip for ip in ips if _usable(ip)]
     if not clean:
         return set()
+    if not is_windows():
+        return _unix_ping_sweep(clean)
     quoted = ",".join("'" + ip + "'" for ip in clean)
     script = (
         "$ErrorActionPreference = 'SilentlyContinue'\n"
@@ -629,7 +737,7 @@ def scan_network(skip: set[str] | None = None) -> dict[str, Any]:
 
     This is a helper. Windows often refuses, and a company sign-in is not stored on the PC.
     """
-    if simulate() or not is_windows():
+    if simulate():
         return {"computers": [], "answered": 0, "timed_out": 0, "unfinished": 0}
     blocked = {ip for ip in (skip or set()) if ip}
     blocked |= gateways()
@@ -699,7 +807,7 @@ def scan_network(skip: set[str] | None = None) -> dict[str, Any]:
 
 
 def _queue_ready(share: str) -> bool:
-    if simulate() or not is_windows():
+    if simulate():
         return True
     from . import spooler
     return spooler.queue_installed(share)

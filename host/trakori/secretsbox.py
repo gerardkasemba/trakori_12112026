@@ -38,13 +38,18 @@ def protect(text: str) -> bytes:
     if not raw:
         raise SecretError("Type the key.")
     if not is_windows():
-        raise SecretError("The key can only be saved on the office PC.")
+        return _seal_local(text).encode("utf-8")
     return _protect_bytes(raw, "TraKoRi AI key", _MACHINE)
 
 
 def unprotect(payload: bytes) -> str:
-    if not payload or not is_windows():
+    if not payload:
         return ""
+    if not is_windows():
+        text = payload.decode("utf-8") if isinstance(payload, (bytes, bytearray)) else str(payload)
+        if text.startswith(LOCAL_PREFIX):
+            return _open_local(text)
+        raise SecretError("This computer could not read the saved key.")
     return _unprotect_bytes(payload).decode("utf-8")
 
 

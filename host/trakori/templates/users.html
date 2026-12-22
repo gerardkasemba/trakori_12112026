@@ -33,7 +33,7 @@
     <h2 class="with-ico">{{ ico('user') }}Users</h2>
     <form method="post" action="/users/scan"><button class="btn" type="submit">{{ ico('search') }}Look for users</button></form>
   </div>
-  <p class="note">Look for users asks each computer as the Windows account signed in on this PC. That account has to be an administrator on the other computer, or Windows will not share the list. A company or Microsoft 365 sign-in is not stored on that PC. Those accounts appear here when someone opens TraKoRi-Connect, including the domain, such as AzureAD\JohnSmith. A new name does not receive a printer until you add it to a group. A device with no accounts is left off the list. Administrator and Guest are skipped. A computer that is off stays here.</p>
+  <p class="note">Look for users asks each computer as the Windows account signed in on this PC. That account has to be an administrator on the other computer, or Windows will not share the list. A company or Microsoft 365 sign-in is not stored on that PC. Those accounts appear here when someone opens TraKoRi-Connect, including the domain, such as AzureAD\JohnSmith. A new name does not receive a printer until you add it to a group. A device with no accounts is left off the list. Administrator and Guest are skipped. A computer that is off stays here.{% if status.system != "Windows" %} This Mac asks each Windows PC for its accounts. If a PC does not share the list, type the Windows account above.{% endif %}</p>
   <form class="inline-form" method="post" action="/users/computers">
     <label>Windows user <input name="user" placeholder="alice" required></label>
     <label>Computer <input name="name" placeholder="FRONT-DESK" required></label>

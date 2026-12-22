@@ -52,7 +52,7 @@ def submit(share: str, document: bytes) -> None:
         except ValueError as exc:
             raise Unsupported("That Apple Raster job could not be read.") from exc
         kind = "png"
-    if simulate() or not is_windows():
+    if simulate():
         return
     suffix = {"pdf": ".pdf", "jpeg": ".jpg", "png": ".png"}[kind]
     folder = data_dir() / "spool" / "temp"
@@ -64,7 +64,10 @@ def submit(share: str, document: bytes) -> None:
             os.write(handle, page)
             os.close(handle)
             handle = -1
-            _print(name, path)
+            if is_windows():
+                _print(name, path)
+            else:
+                _print_cups(name, path)
         finally:
             if handle >= 0:
                 os.close(handle)
@@ -78,6 +81,19 @@ def _script() -> Path:
         if packed.is_file():
             return packed
     return Path(__file__).resolve().parent / "phoneprint.ps1"
+
+
+def _print_cups(share: str, path: Path) -> None:
+    try:
+        done = hidden_run(
+            ["lp", "-d", share, "-t", "TraKoRi phone", str(path)],
+            capture_output=True, text=True, timeout=120,
+        )
+    except OSError as exc:
+        raise SpoolerError("This computer could not print that phone job.") from exc
+    if done.returncode != 0:
+        detail = (done.stderr or done.stdout or "").strip()
+        raise SpoolerError(plain_error(detail) or "This computer could not print that phone job.", raw=detail)
 
 
 def _print(share: str, path: Path) -> None:

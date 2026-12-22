@@ -177,7 +177,7 @@
 
   <section class="panel host-note mt-6">
     <h2>This PC</h2>
-    <p>TraKoRi runs as a Windows service on this PC, so printing continues when nobody is signed in. This computer stays awake while TraKoRi is running.{% if hours %} Host uptime is {{ hours }}h {{ minutes }}m.{% elif minutes %} Host uptime is {{ minutes }}m.{% else %} The host just started.{% endif %}</p>
+    <p>TraKoRi runs as a {% if status.system == "Windows" %}Windows service{% else %}background service{% endif %} on this computer, so printing continues when nobody is signed in. This computer stays awake while TraKoRi is running.{% if hours %} Host uptime is {{ hours }}h {{ minutes }}m.{% elif minutes %} Host uptime is {{ minutes }}m.{% else %} The host just started.{% endif %}</p>
     {% if admin_local_only %}
     <p>Other computers add a printer with TraKoRi-Connect.</p>
     {% else %}

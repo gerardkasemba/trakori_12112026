@@ -844,6 +844,7 @@ class AgentBackgroundTests(unittest.TestCase):
         self.assertEqual(launch_kind(["TraKoRiEngine.exe", "--tray"], frozen=True), "tray")
         self.assertEqual(launch_kind(["TraKoRiEngine.exe"], frozen=True), "open")
         self.assertEqual(launch_kind(["python", "-m", "trakori"], frozen=False), "server")
+        self.assertEqual(launch_kind(["python", "-m", "trakori", "--window"], frozen=False), "window")
 
     def test_closing_the_agent_hides_it_and_a_click_opens_it(self):
         import tkinter as tk

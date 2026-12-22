@@ -164,8 +164,10 @@ def _activity_row(row: dict) -> dict:
 
 def update_saved_driver(db, folder: str, brand: str) -> tuple[str, bool]:
     """Point existing queues, including copies, at the print driver that was just saved."""
-    if config.simulate() or not config.is_windows() or not folder:
+    if config.simulate() or not folder:
         return "", False
+    if not config.is_windows():
+        return _update_saved_mac_driver(db, folder, brand)
     saved = Path(folder)
     wanted = brand.lower().replace(" ", "").replace("/", "")
     jobs: list[tuple[dict, str, str, list[str]]] = []
@@ -213,6 +215,40 @@ def update_saved_driver(db, folder: str, brand: str) -> tuple[str, bool]:
         db.x("UPDATE printers SET driver_name=? WHERE id=?", (driver_name, printer["id"]))
     listed = ", ".join(share for _printer, _driver, _inf, shares in jobs for share in shares)
     return f"Updated {listed} to the saved driver.", False
+
+
+def _update_saved_mac_driver(db, folder: str, brand: str) -> tuple[str, bool]:
+    """Point existing CUPS queues at the Mac driver that was just saved."""
+    from . import unixprint
+    saved = Path(folder)
+    wanted = brand.lower().replace(" ", "").replace("/", "")
+    updated: list[str] = []
+    for printer in db.printers():
+        found = str(printer.get("brand") or "").lower().replace(" ", "").replace("/", "")
+        if not wanted or found != wanted:
+            continue
+        matched = driverstore.match_saved_ppd(saved, printer)
+        if not matched:
+            continue
+        driver_name, ppd = matched
+        names = [str(printer.get("shared_name") or "")]
+        for row in db.queue_profiles(str(printer.get("id") or "")):
+            share = str(row.get("share_name") or "")
+            if share and share not in names:
+                names.append(share)
+        for share in names:
+            if not share or not spooler.queue_installed(share):
+                continue
+            try:
+                unixprint.use_ppd(share, ppd)
+            except spooler.SpoolerError as exc:
+                return str(exc) or "The existing printers were not updated.", True
+            updated.append(share)
+        if updated:
+            db.x("UPDATE printers SET driver_name=? WHERE id=?", (driver_name, printer["id"]))
+    if not updated:
+        return "", False
+    return f"Updated {', '.join(updated)} to the saved driver.", False
 
 
 def create_app(engine: Engine | None = None) -> FastAPI:
@@ -563,7 +599,9 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         )
         if "\\" in path or "/" in path:
             return note
-        cleared = scans.remove_desktop_folder(host, str(contact.get("smb_username") or ""), path)
+        cleared = scans.remove_desktop_folder(
+            host, str(contact.get("smb_username") or ""), path, str(contact.get("smb_password") or ""),
+        )
         if cleared and "removed from" in cleared:
             return cleared
         return note or cleared
@@ -698,7 +736,7 @@ def create_app(engine: Engine | None = None) -> FastAPI:
             if creating:
                 display = scans.folder_label(fields["smb_path"].split("\\")[-1])
                 try:
-                    scans.place_desktop_folder(fields["smb_host"], fields["smb_username"], display, letter)
+                    scans.place_desktop_folder(fields["smb_host"], fields["smb_username"], display, letter, fields["smb_password"])
                     note = (
                         f"Added {fields['full_name']}. Created {display} on {letter}: for {fields['smb_username']} "
                         "and put a shortcut on that desktop."
@@ -2003,7 +2041,7 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         monitor_view = _monitor_for(shown)
         supply_rows = monitor_view.get("supply_rows") if isinstance(monitor_view.get("supply_rows"), list) else []
         if not config.simulate():
-            chosen = driverstore.choose(printer)
+            chosen = driverstore.choose_ppd(printer) if not config.is_windows() else driverstore.choose(printer)
             if chosen:
                 shown["driver_name"] = str(chosen["driver_name"])
         saved = hub().db.queue_profiles(str(printer["id"]))
@@ -2998,7 +3036,7 @@ def create_app(engine: Engine | None = None) -> FastAPI:
                 {"status": hub().status(), "message": str(exc)},
                 status_code=400,
             )
-        hub().db.log(f"Cached Windows driver {info.get('package')}")
+        hub().db.log(f"Cached driver {info.get('package')}")
         brand = str(info.get("brand") or "")
         note, note_bad = update_saved_driver(hub().db, str(info.get("cached") or ""), brand)
         message = " ".join(part for part in (str(info.get("message") or ""), note) if part)

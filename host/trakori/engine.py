@@ -708,7 +708,9 @@ class Engine:
         previous = str(printer.get("shared_name") or "")
         from .fingerprint import clean_share_name
         share_name = clean_share_name(share or previous)
-        chosen = driverstore.choose(printer) if config.is_windows() and not config.simulate() else None
+        chosen = None
+        if not config.simulate():
+            chosen = driverstore.choose(printer) if config.is_windows() else driverstore.choose_ppd(printer)
         if chosen:
             printer = dict(printer)
             printer["driver_name"] = str(chosen["driver_name"])
@@ -734,7 +736,7 @@ class Engine:
         else:
             error = ""
             result = None
-            if inf:
+            if inf and config.is_windows():
                 added, note = driverstore._pnputil(chosen["path"])
                 if not added:
                     error = note or "Windows did not add the driver."
@@ -778,7 +780,13 @@ class Engine:
             raise ValueError("That copier is not on this host.")
         name = clean_share_name(share)
         previous = str(printer.get("queue_name") or printer.get("shared_name") or "")
-        if previous != name and not config.simulate() and config.is_windows() and spooler.queue_installed(previous):
+        if previous != name and not config.simulate() and not config.is_windows() and spooler.queue_installed(previous):
+            from . import unixprint
+            try:
+                unixprint.rename_queue(previous, name)
+            except spooler.SpoolerError as exc:
+                raise ValueError(str(exc)) from exc
+        elif previous != name and not config.simulate() and config.is_windows() and spooler.queue_installed(previous):
             script = spooler.rename_script(previous, name)
             if driverstore.is_admin():
                 try:
@@ -865,6 +873,9 @@ class Engine:
                         raise ValueError("Windows did not keep these defaults.")
                 blob = saved
             self._remember_golden(printer, name, blob, registry)
+            if not config.simulate() and not config.is_windows():
+                from . import unixprint
+                unixprint.apply_defaults(name, devmode.describe(blob))
         except devmode.DevModeError as exc:
             raise ValueError(str(exc)) from exc
         except OSError as exc:
@@ -928,6 +939,12 @@ class Engine:
         except devmode.DevModeError as exc:
             raise ValueError(str(exc)) from exc
         summary = devmode.describe(blob)
+        if not config.simulate() and not config.is_windows():
+            from . import unixprint
+            try:
+                unixprint.apply_defaults(name, summary)
+            except spooler.SpoolerError as exc:
+                raise ValueError(str(exc)) from exc
         self._announce_golden(printer, name, summary)
         return {
             "status": "SUCCESS",
@@ -975,6 +992,9 @@ class Engine:
                 live = spooler.clone_queue(source, name)
                 copied = devmode.copy_driver_data(source, name, registry)
                 devmode.apply(name, blob)
+                if not config.simulate() and not config.is_windows():
+                    from . import unixprint
+                    unixprint.apply_defaults(name, devmode.describe(blob))
             except (spooler.SpoolerError, PermissionError) as exc:
                 if not _needs_admin(exc):
                     raise
@@ -1015,10 +1035,12 @@ class Engine:
     def _drop_queue(self, share: str) -> None:
         if not share:
             return
-        if not config.simulate() and config.is_windows():
+        if not config.simulate():
             try:
                 spooler.remove_queue(share)
             except spooler.SpoolerError as exc:
+                if not config.is_windows():
+                    raise ValueError(str(exc)) from exc
                 ok, message = driverstore.run_elevated(
                     f"$q={spooler._quote(share)}; "
                     "if (Get-Printer -Name $q -ErrorAction SilentlyContinue) { Remove-Printer -Name $q }"
@@ -1566,7 +1588,7 @@ class Engine:
 
     def _shown(self, printer: dict[str, Any]) -> dict[str, Any]:
         shown = dict(printer)
-        chosen = driverstore.choose(printer)
+        chosen = driverstore.choose(printer) or driverstore.choose_ppd(printer)
         if chosen:
             shown["driver_name"] = str(chosen["driver_name"])
             shown["driver_source"] = str(chosen.get("source") or "")

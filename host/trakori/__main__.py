@@ -69,6 +69,8 @@ def launch_kind(argv: list[str] | None = None, *, frozen: bool | None = None) ->
         return "service"
     if "--tray" in args:
         return "tray"
+    if "--window" in args:
+        return "window"
     is_frozen = getattr(sys, "frozen", False) if frozen is None else frozen
     if is_frozen:
         return "open"
@@ -91,6 +93,10 @@ def main() -> None:
         raise SystemExit(run())
     _configure_logging()
     from .window import agent_window, claim_agent, reveal_running_agent
+    if kind == "window":
+        from .window import agent_window
+        agent_window(_url())
+        return
     if kind in ("tray", "open"):
         if not claim_agent():
             reveal_running_agent()

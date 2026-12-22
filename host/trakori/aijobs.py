@@ -128,7 +128,7 @@ def public_config(db) -> dict[str, Any]:
     defaults = _PROVIDERS[provider]
     secret = ""
     blob = row.get("encrypted_api_key")
-    if blob and is_windows():
+    if blob:
         try:
             secret = secretsbox.unprotect(bytes(blob))
         except secretsbox.SecretError:

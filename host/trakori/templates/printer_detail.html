@@ -71,16 +71,16 @@
   {% else %}
   <div class="bg-surface border border-line rounded-2xl p-5 mb-4">
     {% if printer.queue_ready %}
-    <p class="text-sm text-ink">The driver file is not on this PC. The shared printer is still here{% if printer.driver_name %} · {{ printer.driver_name }}{% endif %}. Download the driver and upload it for this copier. It is often an .exe. This file is used only for this copier.</p>
+    <p class="text-sm text-ink">The driver file is not on this computer. The shared printer is still here{% if printer.driver_name %} · {{ printer.driver_name }}{% endif %}. Download the driver and upload it for this copier. A Windows file is often an .exe. A Mac file can be a .ppd, .dmg, or .pkg. This file is used only for this copier.</p>
     {% else %}
-    <p class="text-sm text-ink">Driver: missing. Download the {{ printer.brand }} driver, then upload it for this copier. It is often an .exe. Then create the shared printer. This file is used only for this copier.</p>
+    <p class="text-sm text-ink">Driver: missing. Download the {{ printer.brand }} driver, then upload it for this copier. A Windows file is often an .exe. A Mac file can be a .ppd, .dmg, or .pkg. Then create the shared printer. This file is used only for this copier.</p>
     {% endif %}
     {% if printer.driver_download_url %}
     <p class="mt-3"><a class="inline-flex items-center gap-1.5 rounded-lg bg-accent text-accent-ink px-3 py-2 text-sm font-semibold hover:bg-accent-dark" href="{{ printer.driver_download_url }}" target="_blank" rel="noopener noreferrer">{{ printer.driver_download_label }}</a></p>
     {% endif %}
     <form class="driver-upload mt-3" method="post" action="/printers/{{ printer.id }}/driver" enctype="multipart/form-data">
       <label class="drop">
-        <input type="file" name="file" accept=".exe,.msi,.zip,.inf" required>
+        <input type="file" name="file" accept=".exe,.msi,.zip,.inf,.ppd,.gz,.dmg,.pkg,.tar,.tgz" required>
         <span class="drop-copy"><strong>Choose a driver file</strong><span>Drop it here, or click to browse. This file is used only for this copier.</span></span>
       </label>
       <button class="self-start inline-flex items-center gap-1.5 rounded-lg bg-accent text-accent-ink px-3 py-2 text-sm font-semibold hover:bg-accent-dark" type="submit">Upload for this copier</button>

@@ -37,6 +37,9 @@ def unique_folder(db: DB, full_name: str) -> str:
 def ensure_person_folder(folder: str) -> Path:
     path = _person_path(folder)
     path.mkdir(parents=True, exist_ok=True)
+    if not simulate() and not is_windows():
+        from . import macoffice
+        macoffice.own_scan_tree(scans_root())
     return path
 
 
@@ -87,8 +90,11 @@ def _office_error(done, fallback: str) -> str:
 def drives_on(host: str) -> list[dict[str, str]]:
     """Fixed drives on that computer, such as C: and D:."""
     computer = _office_computer(host)
-    if simulate() or not is_windows():
+    if simulate():
         return [{"letter": "C", "label": "Local Disk"}, {"letter": "D", "label": "Data"}]
+    if not is_windows():
+        from . import macoffice
+        return macoffice.drives_on(computer)
     script = """
 $pc = @PC@
 $ErrorActionPreference = 'Stop'
@@ -130,8 +136,14 @@ def test_share(host: str, path: str, username: str, password: str) -> str:
         raise ValueError("Enter the user name for that computer.")
     if not password:
         raise ValueError("Enter the password for that computer.")
-    if simulate() or not is_windows():
+    if simulate():
         return f"Connected to \\\\{share_host}\\{share_path} as {account}."
+    if not is_windows():
+        from . import macoffice
+        try:
+            return macoffice.test_share(share_host, share_path, account, password)
+        except macoffice.MacOfficeError as exc:
+            raise ValueError(str(exc) or "That folder could not be opened.") from exc
     return _test_share_windows(share_host, share_path, account, password)
 
 
@@ -620,14 +632,29 @@ def _share_problem(code: int) -> str:
     return "That folder could not be opened."
 
 
-def place_desktop_folder(host: str, username: str, folder_name: str, drive: str) -> None:
+def place_desktop_folder(host: str, username: str, folder_name: str, drive: str, password: str = "") -> None:
     """Create the folder on that drive and a shortcut on that user's desktop.
 
     The folder is also shared so the copier can open it. The Windows account signed
     in on this PC has to be an administrator on that computer. A test run does not
     touch another PC.
     """
-    if simulate() or not is_windows():
+    if simulate():
+        return
+    if not is_windows():
+        from . import macoffice
+        computer = _office_computer(host)
+        account = (username or "").split("\\")[-1].strip()
+        folder = folder_label(folder_name)
+        letter = _drive_letter(drive)
+        if not account or not folder:
+            raise ValueError("Choose the user before creating the folder.")
+        if not password:
+            raise ValueError("Enter the administrator password for that PC.")
+        try:
+            macoffice.create_drive_folder(computer, letter, account, username, password, folder)
+        except macoffice.MacOfficeError as exc:
+            raise ValueError(str(exc) or "The folder could not be created on that computer.") from exc
         return
     computer = _office_computer(host)
     account = (username or "").split("\\")[-1].strip()
@@ -716,7 +743,7 @@ try {
         raise ValueError(_office_error(done, "The folder could not be created on that computer."))
 
 
-def remove_desktop_folder(host: str, username: str, folder_name: str) -> str:
+def remove_desktop_folder(host: str, username: str, folder_name: str, password: str = "") -> str:
     """Remove the drive folder, its share, and the desktop shortcut this office created.
 
     The same account signed in on this PC creates that folder. A path inside another
@@ -728,8 +755,16 @@ def remove_desktop_folder(host: str, username: str, folder_name: str) -> str:
     account = (username or "").split("\\")[-1].strip()
     if not folder or "\\" in raw or "/" in raw or folder != raw:
         return ""
-    if simulate() or not is_windows():
+    if simulate():
         return ""
+    if not is_windows():
+        from . import macoffice
+        if not account or not password:
+            return f"The folder is still on {label}. The sign-in for that PC was not saved."
+        try:
+            return macoffice.remove_drive_folder(_office_computer(label), folder, account, username, password)
+        except macoffice.MacOfficeError as exc:
+            return f"The folder is still on {label}. {exc}"
     if not account:
         return f"The folder is still on {label}. The sign-in for that PC was not saved."
     computer = _office_computer(label)
@@ -977,8 +1012,11 @@ def _files_in(folder: Path) -> list[dict[str, object]]:
 
 def network_folder_files(host: str, path: str, username: str, password: str) -> list[dict[str, object]]:
     """Scan files saved on that computer. An unreachable PC adds nothing, and the password stays here."""
-    if simulate() or not is_windows():
+    if simulate():
         return []
+    if not is_windows():
+        from . import macoffice
+        return macoffice.folder_files(host, path, username, password)
     share_host = " ".join(str(host or "").split()).strip("\\")
     share_path = str(path or "").replace("/", "\\").strip("\\")
     account = str(username or "").strip()
@@ -1346,9 +1384,19 @@ def _run_elevated_script(script: str, extra_env: dict[str, str]) -> None:
 def provision_share(db: DB) -> str:
     """Create the scan share. On Windows, keep the copier account password in sync."""
     root = scans_root()
-    if simulate() or not is_windows():
+    if simulate():
         db.set_setting("scan_share_error", "")
         return f"Scans are kept in {root}"
+    if not is_windows():
+        from . import macoffice
+        try:
+            macoffice.provision_scan_share(root, share_name(db), account_name(db), account_password(db))
+        except macoffice.MacOfficeError as exc:
+            text = str(exc) or "Copiers cannot save scans to this Mac yet. Turn on File Sharing, then choose Allow copiers to save scans."
+            db.set_setting("scan_share_error", text)
+            return text
+        db.set_setting("scan_share_error", "")
+        return _ready_message(db)
     from .config import db_path
     from .spooler import SpoolerError
     if not _is_admin() and _share_present(share_name(db)):

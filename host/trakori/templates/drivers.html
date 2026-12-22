@@ -4,7 +4,7 @@
 <section class="w-full">
   <div class="mb-6">
     <h1 class="text-2xl font-bold text-ink">Drivers</h1>
-    <p class="text-muted mt-1 max-w-3xl">Save the Windows driver for each brand on this PC. TraKoRi unpacks a setup program and keeps the driver here so every computer can add the shared printer.</p>
+    <p class="text-muted mt-1 max-w-3xl">Save the driver for each brand on this computer. A Windows package is often an .exe. A Mac package can be a .ppd, .zip, .dmg, or .pkg. TraKoRi unpacks the file and keeps the driver here so every computer can add the shared printer.</p>
   </div>
 
   {% if notice %}<p class="flash {{ 'bad' if notice_bad else '' }} mb-4">{{ notice }}</p>{% endif %}
@@ -12,14 +12,14 @@
   <div class="grid grid-cols-1 xl:grid-cols-5 gap-4 items-start">
     <div class="xl:col-span-2 bg-surface border border-line rounded-2xl p-5">
       <h2 class="text-base font-semibold text-ink">Add a driver</h2>
-      <p class="text-sm text-muted mt-1 mb-4">Upload the driver you downloaded. An .exe, .zip, or .inf is fine. TraKoRi unpacks a setup program and keeps the driver on this PC for that brand.</p>
+      <p class="text-sm text-muted mt-1 mb-4">Upload the driver you downloaded. An .exe, .zip, .inf, .ppd, .dmg, or .pkg is fine. TraKoRi unpacks the file and keeps the driver on this computer for that brand.</p>
       <form class="driver-upload" id="driver-upload" method="post" action="/drivers/upload" enctype="multipart/form-data">
         <label class="drop">
-          <input type="file" name="file" accept=".exe,.msi,.zip,.inf" required>
+          <input type="file" name="file" accept=".exe,.msi,.zip,.inf,.ppd,.gz,.dmg,.pkg,.tar,.tgz" required>
           <span class="drop-mark" aria-hidden="true"><svg class="ico drop-ico"><use href="/static/icons.svg?v=60#upload"/></svg></span>
           <span class="drop-copy">
             <strong>Choose a driver file</strong>
-            <span>Drop it here, or click to browse. .exe, .msi, .zip, or .inf.</span>
+            <span>Drop it here, or click to browse. .exe, .zip, .inf, .ppd, .dmg, or .pkg.</span>
           </span>
           <span class="drop-file">No file chosen</span>
         </label>

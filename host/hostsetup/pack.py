@@ -174,6 +174,34 @@ EOF
 chown root:wheel "$PLIST"
 chmod 644 "$PLIST"
 launchctl bootstrap system "$PLIST" 2>/dev/null || launchctl load -w "$PLIST"
+AGENT="/Library/LaunchAgents/com.trakori.host.window.plist"
+cat > "$AGENT" <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>com.trakori.host.window</string>
+  <key>WorkingDirectory</key><string>{APP_DIR}</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>{APP_DIR}/.venv/bin/python</string>
+    <string>-m</string>
+    <string>trakori</string>
+    <string>--window</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>TRAKORI_DATA_DIR</key><string>{DATA_DIR}</string>
+  </dict>
+  <key>RunAtLoad</key><true/>
+  <key>LimitLoadToSessionType</key><string>Aqua</string>
+</dict></plist>
+EOF
+chown root:wheel "$AGENT"
+chmod 644 "$AGENT"
+uid=$(stat -f %u /dev/console 2>/dev/null || true)
+if [[ -n "$uid" && "$uid" != "0" ]]; then
+  launchctl bootstrap "gui/$uid" "$AGENT" 2>/dev/null || true
+fi
 osascript -e 'display dialog "TraKoRi is installed. On this Mac open http://localhost:8080" buttons {{"OK"}} with title "TraKoRi"' || true
 """
 

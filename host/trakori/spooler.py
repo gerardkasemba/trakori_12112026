@@ -154,8 +154,11 @@ def queue_driver(share: str) -> str:
 
 def queue_settings(share: str) -> dict[str, str]:
     """Color, sides, and paper currently saved on the queue."""
-    if simulate() or not is_windows() or not share:
+    if simulate() or not share:
         return {}
+    if not is_windows():
+        from . import unixprint
+        return unixprint.queue_settings(share)
     script = (
         f"$c = Get-PrintConfiguration -PrinterName {_quote(share)} -ErrorAction Stop; "
         "Write-Output $c.Color; Write-Output $c.DuplexingMode; Write-Output $c.PaperSize"
@@ -178,9 +181,14 @@ def queue_settings(share: str) -> dict[str, str]:
 
 def clone_queue(source: str, share: str) -> str:
     """A second shared queue on the same port, using the driver already on the original."""
-    if simulate() or not is_windows():
+    if simulate():
         remember_queue(share, True)
         return ""
+    if not is_windows():
+        from . import unixprint
+        driver = unixprint.clone_queue(source, share)
+        remember_queue(share, True)
+        return driver
     script = (
         "$ErrorActionPreference = 'Stop'; "
         f"$src = Get-Printer -Name {_quote(source)} -ErrorAction Stop; "
@@ -279,7 +287,19 @@ def queue_defaults_script(share: str, driver: str, port_name: str, *, color: boo
 def apply_queue_defaults(share: str, driver: str, port_name: str, *, color: bool, duplex: str, paper: str,
                         code: str = "") -> None:
     """Save color, sides, paper, and a code on the shared queue. Everyone printing through it gets them."""
-    if simulate() or not is_windows():
+    if simulate():
+        return
+    if not is_windows():
+        from . import unixprint
+        unixprint.apply_defaults(share, {
+            "color_mode": "COLOR" if color else "MONOCHROME",
+            "duplex": {
+                "OneSided": "SIMPLEX",
+                "TwoSidedLongEdge": "DUPLEX_LONG_EDGE",
+                "TwoSidedShortEdge": "DUPLEX_SHORT_EDGE",
+            }.get(duplex, duplex),
+            "paper": {"Letter": "LETTER", "Legal": "LEGAL", "A4": "A4"}.get(paper, paper),
+        })
         return
     create_queue(share, driver, port_name)
     script = r"""
@@ -415,7 +435,12 @@ def write_finishers(share: str, finishers: list[str]) -> str:
 
 def remove_queue(share: str) -> None:
     """Delete one shared printer from this computer. The copier itself is left alone."""
-    if simulate() or not share or not is_windows():
+    if simulate() or not share:
+        return
+    if not is_windows():
+        from . import unixprint
+        unixprint.remove_queue(share)
+        remember_queue(share, False)
         return
     _ps(
         f"$q={_quote(share)}; "
@@ -996,7 +1021,7 @@ def setup_script(printer: dict[str, Any], share: str, inf: str = "", previous: s
 def provision(printer: dict[str, Any], share: str, inf: str = "") -> dict[str, Any]:
     if not simulate() and not is_windows():
         from . import unixprint
-        return unixprint.provision(printer, share)
+        return unixprint.provision(printer, share, inf)
     port_name = create_port(printer["ip_address"], int(printer.get("port_number") or 9100))
     create_queue(share, printer["driver_name"], port_name, inf)
     finisher_note = write_finishers(share, list(printer.get("finisher_capabilities") or []))
@@ -1012,8 +1037,11 @@ def enable_job_history() -> None:
 
 def finished_jobs(names: list[str]) -> list[dict[str, Any]]:
     """Jobs Windows already finished on these queues. An empty or disabled log returns nothing."""
-    if simulate() or not is_windows() or not names:
+    if simulate() or not names:
         return []
+    if not is_windows():
+        from . import unixprint
+        return unixprint.finished_jobs(names)
     import base64
     payload = base64.b64encode("\n".join(names).encode()).decode()
     script = f"""

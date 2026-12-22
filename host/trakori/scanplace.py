@@ -206,7 +206,18 @@ def create_on_windows(computer: str, ip: str, account: str, username: str, passw
     if simulate():
         raise RuntimeError("Folder creation does not run during a simulated session.")
     if not is_windows():
-        raise ValueError("Creating the folder on a Windows PC has to be done from the TraKoRi office PC.")
+        from . import macoffice
+        user, secret = _sign_in(username, password)
+        host = copier_host(computer, ip)
+        target = connect_host(computer, ip)
+        try:
+            share, place, placed = macoffice.create_windows_folder(
+                target, drive, account, user, secret, person or account,
+                match_profile, folder_name_for, local_scan_path,
+            )
+        except macoffice.MacOfficeError as exc:
+            raise ValueError(str(exc) or _reach_message(computer)) from exc
+        return Made(host=host, path=share, local_path=place, placed_shortcut=placed)
     letter = scan_drive(drive)
     user, secret = _sign_in(username, password)
     host = copier_host(computer, ip)
@@ -255,8 +266,20 @@ def remove_created(host: str, share: str, username: str, password: str) -> str:
     name = str(share or "").strip()
     if not name or "\\" in name or "/" in name:
         return f"The folder was left on {label}. Remove it on that computer."
-    if simulate() or not is_windows():
+    if simulate():
         return ""
+    if not is_windows():
+        from . import macoffice
+        user = str(username or "").strip()
+        secret = str(password or "")
+        if not user or not secret:
+            return f"The folder is still on {label}. The sign-in for that PC was not saved."
+        try:
+            target = connect_host(label, "")
+            macoffice.remove_windows_folder(target, name, user, secret)
+        except (ValueError, macoffice.MacOfficeError) as exc:
+            return f"The folder is still on {label}. {exc}"
+        return f"The share {name} was removed from {label}. The folder was left on that computer if it still had files."
     user = str(username or "").strip()
     secret = str(password or "")
     if not user or not secret or any(char in user + secret for char in "\r\n\x00"):

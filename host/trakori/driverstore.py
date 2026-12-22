@@ -51,6 +51,27 @@ def cached_packages() -> list[dict[str, str]]:
             "kind": kind,
             "label": _preferred_name(names) or rel.parts[1],
         })
+    for info in _ppd_packages():
+        path = info.get("path")
+        if not isinstance(path, Path):
+            continue
+        try:
+            rel = Path(path).resolve().relative_to(root)
+        except (OSError, ValueError):
+            continue
+        if len(rel.parts) < 2 or rel.parts[0].lower() == "incoming":
+            continue
+        ident = f"{rel.parts[0]}/{rel.parts[1]}"
+        if ident in grouped:
+            continue
+        leaf = rel.parts[1].lower()
+        kind = "pool" if leaf == "trakori" else "copier" if leaf.startswith("copier-") else "saved"
+        grouped[ident] = ((0, 0), {
+            "id": ident,
+            "brand": rel.parts[0],
+            "kind": kind,
+            "label": str(info.get("label") or rel.parts[1]),
+        })
     rows = [item[1] for item in grouped.values()]
     rows.sort(key=lambda row: (row["brand"].lower(), row["label"].lower()))
     return rows
@@ -136,6 +157,9 @@ def stage_upload(filename: str, payload: bytes, *, folder: str = "", brand: str 
         package = _readable_package(target)
         info = winpackages.inspect_file(package)
         if not info:
+            saved = _stage_mac_driver(target, work, folder=folder, brand=brand)
+            if saved:
+                return saved
             raise DriverError(_reject_message(target))
         leaf = folder.strip().replace("\\", "/").strip("/")
         if "/" in leaf or leaf.lower() in {"incoming", ".", ".."}:
@@ -156,7 +180,7 @@ def stage_upload(filename: str, payload: bytes, *, folder: str = "", brand: str 
         infs = _inf_paths(dest)
         message = "Saved in the driver cache."
         if infs and not is_windows():
-            message = "Saved. This host prints through CUPS. Share the queue and it uses IPP Everywhere."
+            message = "Saved. Windows computers use this file. This Mac shares the printer with the Mac driver, or with IPP Everywhere when no Mac driver is saved."
         elif not infs:
             message = "The package was saved, but no .inf file was inside it."
         info["cached"] = str(dest)
@@ -191,7 +215,10 @@ def copier_folder(printer_id: str, brand: str) -> str:
 def _reject_message(target: Path) -> str:
     if target.suffix.lower() in {".exe", ".msi"}:
         return "That installer did not unpack into a Windows driver. TraKoRi looked inside the .exe and did not find an .inf."
-    return "That file is not a Windows driver package. It needs an .inf and the matching .dll files."
+    return (
+        "That file is not a driver TraKoRi can save. "
+        "A Windows package needs an .inf. A Mac package can be a .ppd, .ppd.gz, .zip, .dmg, or .pkg."
+    )
 
 
 def _is_zip(path: Path) -> bool:
@@ -607,6 +634,27 @@ def read_printer_inf(path: Path) -> dict[str, object] | None:
     }
 
 
+def match_saved_ppd(folder: Path, printer: dict[str, object]) -> tuple[str, str] | None:
+    """The Mac PPD in this saved package for one copier."""
+    if not folder.is_dir():
+        return None
+    root = folder.resolve()
+    packages = []
+    for package in _ppd_packages():
+        path = package.get("path")
+        if not isinstance(path, Path):
+            continue
+        try:
+            path.resolve().relative_to(root)
+        except (OSError, ValueError):
+            continue
+        packages.append(package)
+    found = _best_ppd(packages, printer)
+    if not found:
+        return None
+    return str(found["driver_name"]), str(found["path"])
+
+
 def match_saved(folder: Path, printer: dict[str, object]) -> tuple[str, str] | None:
     """The print driver in this saved package for one copier. Fax and scan packages are skipped."""
     if not folder.is_dir():
@@ -625,6 +673,26 @@ def match_saved(folder: Path, printer: dict[str, object]) -> tuple[str, str] | N
         best_score = score
         best = (driver_name, str(path))
     return best
+
+
+def choose_ppd(printer: dict[str, object]) -> dict[str, object] | None:
+    """The Mac PPD this copier should use. A file uploaded for this copier wins."""
+    packages = _ppd_packages()
+    own = str(printer.get("driver_file") or "").replace("\\", "/").strip("/")
+    if own:
+        found = _best_ppd([package for package in packages if _under(package, own)], printer)
+        if found:
+            found["source"] = "copier"
+        return found
+    general = [package for package in packages if _role(package) != "copier"]
+    found = _best_ppd([package for package in general if _role(package) == "pool"], printer)
+    if found:
+        found["source"] = "pool"
+        return found
+    found = _best_ppd([package for package in general if _role(package) != "pool"], printer)
+    if found:
+        found["source"] = "saved"
+    return found
 
 
 def choose(printer: dict[str, object]) -> dict[str, object] | None:
@@ -752,6 +820,99 @@ def _package_stamp(root: Path) -> tuple:
 def _forget_packages() -> None:
     global _listed
     _listed = None
+
+
+def _stage_mac_driver(target: Path, work: Path, *, folder: str, brand: str) -> dict[str, object] | None:
+    from printhub.drivers import DriverError as MacDriverError
+    from .macdrivers import extract_saved_ppds, looks_like_mac_driver
+
+    if not looks_like_mac_driver(target):
+        return None
+    built = work / "mac-package"
+    try:
+        found = extract_saved_ppds(target, built)
+    except MacDriverError as exc:
+        raise DriverError(str(exc)) from exc
+    if not found:
+        return None
+    leaf = folder.strip().replace("\\", "/").strip("/")
+    if "/" in leaf or leaf.lower() in {"incoming", ".", ".."}:
+        raise DriverError("That driver folder is not allowed.")
+    first = found[0]
+    brand_name = (brand or first.manufacturer or "Mac").replace("/", "-").replace(" ", "")
+    if not brand_name or brand_name in {".", ".."}:
+        raise DriverError("That driver has no brand.")
+    ident = "mac-" + (first.sha or target.stem.lower())[:40]
+    dest = cache_root() / brand_name / (leaf or ident)
+    _place_package(built, dest)
+    _forget_packages()
+    label = first.display or target.name
+    return {
+        "id": ident,
+        "brand": brand_name,
+        "package": label,
+        "cached": str(dest),
+        "installed": False,
+        "message": (
+            "Saved. A Mac uses this driver. Windows computers still use the Windows driver."
+            if is_windows()
+            else "Saved. Share the printer and this Mac uses that driver."
+        ),
+    }
+
+
+def _ppd_paths(folder: Path) -> list[Path]:
+    found: list[Path] = []
+    if not folder.is_dir():
+        return found
+    for path in folder.rglob("*"):
+        if path.is_file() and path.suffix.lower() == ".ppd":
+            found.append(path)
+    return found
+
+
+def _ppd_packages() -> list[dict[str, object]]:
+    from printhub.drivers import parse_ppd, read_ppd_bytes
+
+    found: list[dict[str, object]] = []
+    root = cache_root()
+    for path in _ppd_paths(root):
+        if "incoming" in {part.lower() for part in path.parts}:
+            continue
+        try:
+            info = parse_ppd(read_ppd_bytes(path), str(path))
+        except OSError:
+            continue
+        names = [name for name in (info.nickname, info.model, info.display) if name]
+        found.append({
+            "path": path,
+            "names": names,
+            "manufacturer": info.manufacturer,
+            "hardware": info.model,
+            "label": info.display or path.stem,
+            "mtime": path.stat().st_mtime,
+        })
+    return found
+
+
+def _best_ppd(packages: list[dict[str, object]], printer: dict[str, object]) -> dict[str, object] | None:
+    model = str(printer.get("model") or "")
+    brand = str(printer.get("brand") or "")
+    best: dict[str, object] | None = None
+    best_score = 0
+    for package in packages:
+        score, driver_name = _score(package, model, brand)
+        if not driver_name:
+            names = [str(name) for name in package.get("names") or []]
+            driver_name = names[0] if names else ""
+            score = 10 if driver_name else 0
+        if not driver_name or score <= 0:
+            continue
+        candidate = {**package, "driver_name": driver_name}
+        if best is None or score > best_score:
+            best = candidate
+            best_score = score
+    return best
 
 
 def _packages() -> list[dict[str, object]]:
