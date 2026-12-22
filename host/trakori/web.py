@@ -1,7 +1,6 @@
 """Local admin site and client install portal. No CDN. Everything is served from this host."""
 from __future__ import annotations
 
-import hashlib
 import html
 import json
 from datetime import datetime
@@ -13,7 +12,8 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTex
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import aijobs, clientsign, cloud, computers, config, copiersmtp, copiersync, driverstore, fingerprint, gate, monitor, predict, printticket, scans, smtprelay, spooler
+from . import aijobs, clientsign, cloud, computers, config, copiersmtp, copiersync, driverstore, fingerprint, gate, license, monitor, predict, printticket, scanmode, scanrelay, scans, smtprelay, spooler
+from .copierbook import kyocera_certificates
 from .clientos import client_platform
 from .macconnect import build_pkg_and_dmg, connect_files
 
@@ -42,8 +42,8 @@ templates = Jinja2Templates(directory=str(ROOT / "templates"))
 _ACTIVITY_PAGE = 40
 _ACTIVITY_PREVIEW = 160
 _OPEN_ROOTS = (
-    "/queue", "/discovery", "/discover", "/printers", "/install", "/activity",
-    "/users", "/scans", "/address-book", "/setup", "/recover", "/settings",
+    "/queue", "/discovery", "/discover", "/printers", "/copiers", "/install", "/activity",
+    "/users", "/scans", "/address-book", "/drivers", "/setup", "/recover", "/settings", "/start",
 )
 
 
@@ -79,6 +79,37 @@ _HERE_ONLY = """<!doctype html>
 </body>
 </html>
 """
+
+
+def _kept_printer(db) -> str:
+    try:
+        ids = [str(row.get("id") or "") for row in db.printers()]
+    except Exception:
+        return ""
+    return license.chosen_printer(ids, str(db.setting(license.KEPT, "") or ""))
+
+
+def _withheld(db, printer_id: str) -> bool:
+    """An extra copier is hidden once this office is unpaid and has no dealer."""
+    if cloud.connected(db) or license.features_on(db):
+        return False
+    return str(printer_id) != _kept_printer(db)
+
+
+def _license_gate(path: str, method: str, db):
+    """Unpaid offices keep one copier's printing and driver settings. A dealer is left alone."""
+    if cloud.connected(db):
+        return None
+    try:
+        open_features = bool(license.access(db, dealer_connected=False)["features"])
+    except Exception:
+        open_features = False
+    if not license.request_locked(path, method, features=open_features, kept=_kept_printer(db)):
+        return None
+    text = str(path or "").split("?", 1)[0]
+    if text.startswith("/api/"):
+        return JSONResponse({"detail": license.PAUSED}, status_code=403)
+    return RedirectResponse(f"/settings/license?notice={quote(license.PAUSED)}", status_code=303)
 
 
 def needs_sign_in(path: str, method: str) -> bool:
@@ -197,10 +228,38 @@ def create_app(engine: Engine | None = None) -> FastAPI:
     def _session_name(request: Request) -> dict[str, object]:
         db = hub().db
         name = gate.username(db) if gate.allowed(request.cookies, db) else ""
+        covered = cloud.connected(db)
+        guest = bool(getattr(request.state, "guest", False))
+        if not guest and not covered:
+            license.ensure_open_trial(db)
+            license.sync_trial(db, force=request.url.path.startswith("/settings/account"))
+        try:
+            license.refresh_update(db)
+            update_offer = None if guest else license.update_offer(db)
+        except Exception:
+            update_offer = None
+        view = {} if guest else license.access(db, dealer_connected=covered)
+        paused = view.get("mode") == "paused"
+        attention = 0
+        if not guest:
+            for printer in hub().shown_printers():
+                word = str(printer.get("status") or "").strip()
+                short = word.upper() in {"ONLINE", "PROVISIONED", "OFFLINE", "ERROR", "SLEEPING", "PRINTING", "READY", "DISCOVERED"} or word.lower() in {"printing", "warming up", "ready"}
+                if word.upper() in {"OFFLINE", "ERROR"} or not printer.get("driver_installed") or printer.get("last_error") or printer.get("address_warning") or (word and not short):
+                    attention += 1
         return {
+            "printers_attention": attention,
             "session_name": name,
             "admin_local_only": gate.admin_local_only(db),
-            "guest": bool(getattr(request.state, "guest", False)),
+            "guest": guest,
+            "license_banner": view.get("banner") or "",
+            "license_tone": view.get("tone") or "",
+            "license_note": view.get("note") or "",
+            "update_offer": update_offer,
+            "pricing_url": license.pricing_url(),
+            "pick_copier": paused,
+            "kept_printer": _kept_printer(db) if paused else "",
+            "office_name": str(db.setting(license.COMPANY, "") or ""),
         }
 
     templates.context_processors = [_session_name]
@@ -226,6 +285,9 @@ def create_app(engine: Engine | None = None) -> FastAPI:
             return await call_next(request)
         db = hub().db
         if gate.allowed(request.cookies, db):
+            gated = _license_gate(path, request.method, db)
+            if gated is not None:
+                return gated
             return await call_next(request)
         if path.startswith("/api/"):
             return JSONResponse({"detail": "Sign in on this host first."}, status_code=401)
@@ -250,6 +312,30 @@ def create_app(engine: Engine | None = None) -> FastAPI:
             "events": shown,
             "event_total": hub().db.event_count(),
             "notice": notice,
+            "scan_mode": scanmode.scan_mode(hub().db),
+            "scan_port": scanmode.active_port(hub().db),
+            "contact_count": len(hub().db.contacts()),
+            "scan_mail": scanrelay.cached(hub().db),
+        })
+
+    @app.get("/copiers", response_class=HTMLResponse)
+    def copiers_page(request: Request) -> HTMLResponse:
+        return templates.TemplateResponse(request, "copiers.html", {
+            "status": hub().status(),
+            "printers": hub().shown_printers(),
+        })
+
+    @app.get("/drivers", response_class=HTMLResponse)
+    def drivers_page(request: Request, notice: str = "", bad: int = 0) -> HTMLResponse:
+        try:
+            packages = driverstore.cached_packages()
+        except OSError:
+            packages = []
+        return templates.TemplateResponse(request, "drivers.html", {
+            "status": hub().status(),
+            "packages": packages,
+            "notice": notice,
+            "notice_bad": bool(bad),
         })
 
     @app.get("/activity", response_class=HTMLResponse)
@@ -358,7 +444,6 @@ def create_app(engine: Engine | None = None) -> FastAPI:
             item = dict(contact)
             item["destination"] = str(contact.get("destination") or "email")
             item["password_set"] = bool(contact.get("smb_password"))
-            item.pop("smb_password", None)
             item["unc"] = scans.unc_path(str(contact["smb_folder_name"]), scans.scan_host(hub().db, host), scans.share_name(hub().db))
             item["local"] = str(scans.scans_root() / str(contact["smb_folder_name"]))
             item["network"] = f"\\\\{contact.get('smb_host') or ''}\\{contact.get('smb_path') or ''}"
@@ -366,7 +451,7 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         return people
 
     @app.get("/address-book", response_class=HTMLResponse)
-    def address_page(request: Request, notice: str = "", bad: int = 0) -> HTMLResponse:
+    def address_page(request: Request, notice: str = "", bad: int = 0, tab: str = "") -> HTMLResponse:
         domain, pattern = _email_style()
         return templates.TemplateResponse(request, "address_book.html", {
             "status": hub().status(),
@@ -377,6 +462,8 @@ def create_app(engine: Engine | None = None) -> FastAPI:
             "copiers": hub().db.printers(),
             "email_domain": domain,
             "email_pattern": pattern,
+            "network_users": hub().db.accounts(),
+            "page_tab": tab if tab in ("people", "add", "settings") else "people",
         })
 
     def _email_style() -> tuple[str, str]:
@@ -390,13 +477,13 @@ def create_app(engine: Engine | None = None) -> FastAPI:
     def address_email_style(email_domain: str = Form(""), email_pattern: str = Form("")) -> RedirectResponse:
         pattern = (email_pattern or "").strip()
         if pattern not in ("", *copiersync.EMAIL_PATTERNS):
-            return _queue_back_address("Choose how the name becomes the address.", True)
+            return _queue_back_address("Choose how the name becomes the address.", True, "settings")
         try:
             domain = copiersync.clean_email_domain(email_domain)
         except ValueError as exc:
-            return _queue_back_address(str(exc), True)
+            return _queue_back_address(str(exc), True, "settings")
         if pattern and not domain:
-            return _queue_back_address("Enter the email ending, such as trakori.com.", True)
+            return _queue_back_address("Enter the email ending, such as trakori.com.", True, "settings")
         hub().db.set_setting("address_email_domain", domain)
         hub().db.set_setting("address_email_pattern", pattern)
         if domain and pattern:
@@ -405,7 +492,7 @@ def create_app(engine: Engine | None = None) -> FastAPI:
             note = f"New contacts get @{domain} when you leave the ending off."
         else:
             note = "Each new contact needs the full email address."
-        return _queue_back_address(note, False)
+        return _queue_back_address(note, False, "settings")
 
     def _ways(destination: list[str] | str | None) -> str:
         if destination is None:
@@ -451,32 +538,186 @@ def create_app(engine: Engine | None = None) -> FastAPI:
             parts.append(f"Scans are emailed to {fields['email']}.")
         if fields["destination"] != "email":
             parts.append(f"Scans go to \\\\{fields['smb_host']}\\{fields['smb_path']}.")
+        if fields.get("place_note"):
+            parts.append(str(fields["place_note"]))
         return " ".join(parts)
+
+    def _release_folder(contact: dict) -> str:
+        """Remove a Windows folder TraKoRi created. A Mac folder, and a folder someone else uses, stays."""
+        host = str(contact.get("smb_host") or "").strip()
+        path = str(contact.get("smb_path") or "").strip()
+        if not host or not path or str(contact.get("destination") or "") == "email":
+            return ""
+        others = [
+            row for row in hub().db.contacts()
+            if int(row["id"]) != int(contact["id"])
+            and str(row.get("destination") or "") != "email"
+            and str(row.get("smb_host") or "").lower() == host.lower()
+            and str(row.get("smb_path") or "") == path
+        ]
+        if others:
+            return "That folder stays because someone else still uses it."
+        from . import scanplace
+        note = scanplace.remove_created(
+            host, path, str(contact.get("smb_username") or ""), str(contact.get("smb_password") or ""),
+        )
+        if "\\" in path or "/" in path:
+            return note
+        cleared = scans.remove_desktop_folder(host, str(contact.get("smb_username") or ""), path)
+        if cleared and "removed from" in cleared:
+            return cleared
+        return note or cleared
+
+    def _smb_to_create(network_user: str, manual_name: str, manual_host: str, password: str,
+                       drive: str, display_name: str) -> tuple[str, str, str, str, str]:
+        """Folder name, computer, username, share path, and the drive letter.
+
+        The folder is the display name. The username is the Windows account they picked.
+        The drive is a disk on that computer, such as D:.
+        """
+        picked = (network_user or "").strip()
+        typed = scans.folder_label(display_name)
+        if picked == "manual":
+            display = scans.folder_label(manual_name) or typed
+            computer = " ".join((manual_host or "").split())
+            username = display
+        elif picked.isdigit():
+            account = hub().db.account(int(picked))
+            if account is None:
+                raise ValueError("Choose a user on the network, or type a name.")
+            username = str(account.get("name") or "").strip()
+            display = typed or scans.folder_label(username)
+            computer = str(account.get("computer_name") or "").strip()
+        else:
+            raise ValueError("Choose a user on the network, or type a name.")
+        if not display or not computer or not username:
+            raise ValueError("Choose a user on the network, or type a name.")
+        if not (password or "").strip():
+            raise ValueError("Enter the password for that computer.")
+        letter = scans._drive_letter(drive)
+        return display, computer, username, display, letter
+
+    @app.post("/address-book/test-smb")
+    async def address_test_smb(request: Request) -> JSONResponse:
+        form = await request.form()
+        password = str(form.get("smb_password") or "")
+        contact_id = str(form.get("contact_id") or "").strip()
+        typed_user = str(form.get("smb_username") or "").strip()
+        if not password and contact_id.isdigit():
+            saved = hub().db.contact(int(contact_id))
+            stored = str((saved or {}).get("smb_username") or "").strip()
+            if saved and typed_user.lower() == stored.lower():
+                password = str(saved.get("smb_password") or "")
+        try:
+            note = scans.test_share(
+                str(form.get("smb_host") or ""),
+                str(form.get("smb_path") or ""),
+                str(form.get("smb_username") or ""),
+                password,
+            )
+        except ValueError as exc:
+            return JSONResponse({"ok": False, "detail": str(exc)})
+        return JSONResponse({"ok": True, "detail": note})
+
+    @app.get("/address-book/drives")
+    def address_drives(computer: str = "") -> JSONResponse:
+        try:
+            rows = scans.drives_on(computer)
+        except ValueError as exc:
+            return JSONResponse({"drives": [], "detail": str(exc)})
+        return JSONResponse({"drives": rows})
 
     @app.post("/address-book")
     def address_add(full_name: str = Form(...), destination: list[str] = Form(default=[]), email: str = Form(""),
                     pin_code: str = Form(""), smb_host: str = Form(""), smb_path: str = Form(""),
-                    smb_username: str = Form(""), smb_password: str = Form("")) -> RedirectResponse:
+                    smb_username: str = Form(""), smb_password: str = Form(""),
+                    smb_mode: str = Form("existing"), folder_mode: str = Form(""),
+                    network_user: str = Form(""), account_id: str = Form(""),
+                    manual_name: str = Form(""), manual_host: str = Form(""),
+                    drive_letter: str = Form(""), drive_typed: str = Form(""), win_drive: str = Form(""),
+                    win_username: str = Form(""), win_password: str = Form(""),
+                    mac_name: str = Form(""), mac_account: str = Form(""),
+                    mac_username: str = Form(""), mac_password: str = Form(""),
+                    one_touch: str = Form("")) -> RedirectResponse:
+        tab = "people"
         try:
-            fields = _store_person(full_name, _ways(destination), email, pin_code, smb_host, smb_path, smb_username, smb_password)
+            kind = _ways(destination)
+            asked = (folder_mode or "").strip().lower()
+            mode = asked if asked in {"mac", "windows"} else (smb_mode or "existing").strip().lower()
+            creating = kind in {"smb", "both"} and mode == "create"
+            letter = ""
+            place_note = ""
+            if kind in {"smb", "both"} and mode == "mac":
+                from . import scanplace
+                smb_host, smb_path = scanplace.mac_share(mac_name, mac_account, full_name)
+                smb_username = (mac_username or mac_account).strip()
+                smb_password = mac_password
+                place_note = scanplace.mac_notice(mac_account, full_name)
+            elif kind in {"smb", "both"} and mode == "windows":
+                from . import scanplace
+                if not str(account_id or "").strip().isdigit():
+                    raise ValueError("Choose a Windows account from the users list.")
+                account = hub().db.account(int(account_id))
+                if account is None:
+                    raise ValueError("Choose a Windows account from the users list.")
+                if not full_name.strip():
+                    full_name = str(account.get("name") or "")
+                made = scanplace.create_on_windows(
+                    str(account.get("computer_name") or ""),
+                    str(account.get("ip_address") or ""),
+                    str(account.get("name") or ""),
+                    win_username,
+                    win_password,
+                    scanplace.scan_drive(win_drive or drive_letter or "C"),
+                    full_name,
+                )
+                smb_host, smb_path, smb_username, smb_password = made.host, made.path, win_username, win_password
+                place_note = scanplace.windows_notice(made)
+            elif creating:
+                display, computer, username, path, letter = _smb_to_create(
+                    network_user, manual_name, manual_host, smb_password, win_drive or drive_letter or drive_typed, full_name,
+                )
+                if not full_name.strip():
+                    full_name = display
+                smb_host, smb_path, smb_username = computer, path, username
+            fields = _store_person(full_name, kind, email, pin_code, smb_host, smb_path, smb_username, smb_password)
+            taken = hub().db.contact_by_email(fields["email"]) if fields["email"] else None
+            if taken:
+                raise ValueError("That email already belongs to someone else in the address book.")
+            fields["place_note"] = place_note
             folder = scans.unique_folder(hub().db, fields["full_name"])
             hub().db.add_contact(
                 fields["full_name"], fields["email"], folder, fields["pin"], fields["destination"],
                 fields["smb_host"], fields["smb_path"], fields["smb_username"], fields["smb_password"],
+                1 if str(one_touch or "") in {"1", "on", "true"} else 0,
             )
             if fields["destination"] != "smb":
                 scans.ensure_person_folder(folder)
             hub().db.log(f"Added {fields['full_name']} to the address book")
             note, bad = f"Added {fields['full_name']}. {_added_where(fields)}", False
+            if creating:
+                display = scans.folder_label(fields["smb_path"].split("\\")[-1])
+                try:
+                    scans.place_desktop_folder(fields["smb_host"], fields["smb_username"], display, letter)
+                    note = (
+                        f"Added {fields['full_name']}. Created {display} on {letter}: for {fields['smb_username']} "
+                        "and put a shortcut on that desktop."
+                    )
+                except Exception as exc:
+                    note = (
+                        f"Added {fields['full_name']}. The folder or the shortcut was not finished. {exc}"
+                    )
+                    bad = True
         except Exception as exc:
             note, bad = str(exc) or "That person could not be added.", True
-        return _queue_back_address(note, bad)
+            tab = "add"
+        return _queue_back_address(note, bad, tab)
 
     @app.post("/address-book/{contact_id}/edit")
     def address_edit(contact_id: int, full_name: str = Form(...), destination: list[str] = Form(default=[]),
                      email: str = Form(""), pin_code: str = Form(""), smb_host: str = Form(""),
-                     smb_path: str = Form(""), smb_username: str = Form(""),
-                     smb_password: str = Form("")) -> RedirectResponse:
+                     smb_path: str = Form(""),                      smb_username: str = Form(""),
+                     smb_password: str = Form(""), one_touch: str = Form("")) -> RedirectResponse:
         existing = hub().db.contact(contact_id)
         if not existing:
             return _queue_back_address("That person is no longer in the address book.", True)
@@ -484,25 +725,42 @@ def create_app(engine: Engine | None = None) -> FastAPI:
             fields = _store_person(
                 full_name, _ways(destination), email, pin_code, smb_host, smb_path, smb_username, smb_password, existing,
             )
+            taken = hub().db.contact_by_email(fields["email"]) if fields["email"] else None
+            if taken and int(taken.get("id") or 0) != int(contact_id):
+                raise ValueError("That email already belongs to someone else in the address book.")
+            leaving = str(existing.get("destination") or "") in {"smb", "both"} and (
+                fields["destination"] == "email"
+                or str(existing.get("smb_host") or "").lower() != str(fields["smb_host"]).lower()
+                or str(existing.get("smb_path") or "") != str(fields["smb_path"])
+            )
+            released = _release_folder(existing) if leaving else ""
             hub().db.update_contact(
                 contact_id, fields["full_name"], fields["email"], fields["pin"],
                 destination=fields["destination"], smb_host=fields["smb_host"], smb_path=fields["smb_path"],
                 smb_username=fields["smb_username"], smb_password=fields["smb_password"],
+                one_touch=1 if str(one_touch or "") in {"1", "on", "true"} else 0,
             )
             if fields["destination"] != "smb":
                 scans.ensure_person_folder(str(existing["smb_folder_name"]))
             hub().db.log(f"Updated {fields['full_name']} in the address book")
             note, bad = f"Saved {fields['full_name']}.", False
+            if released:
+                note = f"{note} {released}"
         except Exception as exc:
             note, bad = str(exc) or "That person could not be saved.", True
         return _queue_back_address(note, bad)
 
-    def _queue_back_address(note: str, bad: bool) -> RedirectResponse:
-        return RedirectResponse(f"/address-book?notice={quote(note)}&bad={1 if bad else 0}", status_code=303)
+    def _queue_back_address(note: str, bad: bool, tab: str = "people") -> RedirectResponse:
+        extra = f"&tab={quote(tab)}" if tab in ("add", "settings") else ""
+        return RedirectResponse(f"/address-book?notice={quote(note)}&bad={1 if bad else 0}{extra}", status_code=303)
 
     @app.post("/address-book/{contact_id}/delete")
     def address_delete(contact_id: int) -> RedirectResponse:
+        contact = hub().db.contact(contact_id)
+        released = _release_folder(contact) if contact else ""
         hub().db.delete_contact(contact_id)
+        if released:
+            return _queue_back_address(f"Removed that person. {released}", False)
         return _queue_back_address("Removed that person. Their scan folder was kept.", False)
 
     @app.post("/address-book/remove")
@@ -516,6 +774,9 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         if not ids:
             return _queue_back_address("Select people before removing them.", True)
         for contact_id in ids:
+            contact = hub().db.contact(contact_id)
+            if contact:
+                _release_folder(contact)
             hub().db.delete_contact(contact_id)
         noun = "person" if len(ids) == 1 else "people"
         return _queue_back_address(f"Removed {len(ids)} {noun}. Their scan folders were kept.", False)
@@ -533,12 +794,16 @@ def create_app(engine: Engine | None = None) -> FastAPI:
             _accept_cert(chosen_printer, str(form.get("accept_cert") or ""))
         results = copiersync.sync_all(
             hub().db, hub().status()["ip_address"], [printer_id.strip()], chosen, account, secret,
+            str(form.get("one_touch") or "") in {"1", "on", "true"},
+            str(form.get("one_touch_start_key") or ""),
         )
         if not results:
             note = "No copiers are on this host yet."
         else:
             note = " ".join(f"{item['name']}: {item['message']}" for item in results)
         bad = not any(item["message"].startswith("Sent") for item in results)
+        if not bad:
+            _remember_copier_login(account, secret)
         return _queue_back_address(note, bad)
 
     @app.post("/address-book/pull")
@@ -554,7 +819,13 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         try:
             account, secret = _copier_login(admin_user, admin_password)
             message = copiersync.pull(printer, hub().db, account, secret)
-            bad = not (message.startswith("Pulled") or "already in TraKoRi" in message)
+            bad = not (
+                message.startswith("Pulled")
+                or "already in TraKoRi" in message
+                or message.endswith("is empty.")
+            )
+            if not bad:
+                _remember_copier_login(account, secret)
         except (ValueError, OSError) as exc:
             message, bad = str(exc), True
         return _queue_back_address(f"{label}: {message}", bad)
@@ -585,6 +856,9 @@ def create_app(engine: Engine | None = None) -> FastAPI:
             )
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
+        taken = hub().db.contact_by_email(fields["email"]) if fields["email"] else None
+        if taken:
+            raise HTTPException(400, "That email already belongs to someone else in the address book.")
         folder = scans.unique_folder(hub().db, fields["full_name"])
         contact_id = hub().db.add_contact(
             fields["full_name"], fields["email"], folder, fields["pin"], fields["destination"],
@@ -620,23 +894,22 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         })
 
     @app.get("/scans", response_class=HTMLResponse)
-    def scans_page(request: Request, notice: str = "", bad: int = 0) -> HTMLResponse:
-        host = hub().status()["ip_address"]
-        groups = []
-        for contact in hub().db.contacts():
-            folder = str(contact["smb_folder_name"])
-            destination = str(contact.get("destination") or "email")
-            groups.append({
-                "name": contact["full_name"],
-                "email": str(contact.get("email") or ""),
-                "folder": folder,
-                "destination": destination,
-                "unc": scans.unc_path(folder, scans.scan_host(hub().db, host), scans.share_name(hub().db)),
-                "local": str(scans.scans_root() / folder),
-                "network": f"\\\\{contact.get('smb_host') or ''}\\{contact.get('smb_path') or ''}",
-                "files": [] if destination == "smb" else scans.list_scans(folder),
-            })
-        groups.sort(key=lambda item: (0 if item["files"] else 1, str(item["name"]).lower()))
+    def scans_page(request: Request, notice: str = "", bad: int = 0, tab: str = "") -> HTMLResponse:
+        scanrelay.refresh_mail_events(hub().db)
+        scan_rows = scans.library_rows(hub().db)
+        people = []
+        seen_people: set[str] = set()
+        for row in scan_rows:
+            name = str(row.get("person") or "")
+            if name and name not in seen_people:
+                seen_people.add(name)
+                people.append(name)
+        counts = {
+            "all": len(scan_rows),
+            "sending": sum(1 for row in scan_rows if row["status_key"] == "sending"),
+            "sent": sum(1 for row in scan_rows if row["status_key"] in {"sent", "delivered", "delayed"}),
+            "failed": sum(1 for row in scan_rows if row["status_key"] in {"failed", "bounced", "spam"}),
+        }
         try:
             import fitz  # noqa: F401
             previews = True
@@ -644,7 +917,9 @@ def create_app(engine: Engine | None = None) -> FastAPI:
             previews = False
         return templates.TemplateResponse(request, "scans.html", {
             "status": hub().status(),
-            "groups": groups,
+            "scan_rows": scan_rows,
+            "scan_people": people,
+            "scan_counts": counts,
             "logs": hub().db.scan_logs(12),
             "failed_mail": hub().db.failed_scan_mail(),
             "mail_provider": hub().db.setting("mail_provider") or "none",
@@ -662,11 +937,36 @@ def create_app(engine: Engine | None = None) -> FastAPI:
             "copier_smtp_reply": hub().db.setting("copier_smtp_reply") or "",
             "copier_smtp_security": hub().db.setting("copier_smtp_security") or "",
             "copier_smtp_auth": hub().db.setting("copier_smtp_auth") or "",
+            "copier_smtp_certificate": hub().db.setting("copier_smtp_certificate") or "",
+            "copier_certificates": kyocera_certificates(),
             "copier_smtp_password": hub().db.setting("copier_smtp_password") or "",
             "copier_smtp_password_set": hub().db.setting("copier_smtp_password_set") == "1",
+            "scan_mode": scanmode.scan_mode(hub().db),
+            "scan_port": str(scanmode.chosen_port(hub().db)),
+            "scan_port_active": str(scanmode.active_port(hub().db)) if scanmode.listening(hub().db) else "",
+            "scan_server": scanmode.scan_server(hub().db, str(hub().ip or "")),
+            "scan_user": "trakori",
+            "scan_sender": scanmode.mailbox_address(hub().db),
+            "scan_mail": scanrelay.refresh_sender(hub().db),
+            "scan_on_network": scanmode.copiers_on_this_network(hub().db),
+            "scan_listen_error": hub().db.setting("scan_listen_error") or "",
+            "scan_firewall_error": hub().db.setting("scan_firewall_error") or "",
+            "office_kind": scanmode.office_kind(hub().db),
+            "recipient_policy": scanmode.recipient_policy(hub().db),
+            "office_domains": hub().db.setting("office_domains") or "",
+            "approved_outside": hub().db.setting("approved_outside") or "",
+            "scan_block": hub().db.setting("scan_block") or "",
+            "outside_daily_cap": str(scanmode.daily_cap(hub().db)),
+            "accept_known_copier_ip": scanmode.known_copier_open(hub().db),
+            "scan_defender_note": hub().db.setting("scan_defender_note") or "",
             "notice": notice,
             "notice_bad": bool(bad),
+            "page_tab": tab if tab in ("inbox", "open", "closed") else "inbox",
         })
+
+    def _scans_redirect(note: str, bad: bool = False, tab: str = "") -> RedirectResponse:
+        extra = f"&tab={quote(tab)}" if tab in ("inbox", "open", "closed") else ""
+        return RedirectResponse(f"/scans?notice={quote(note)}&bad={1 if bad else 0}{extra}", status_code=303)
 
     def _signed_in(response: Response, db) -> Response:
         response.set_cookie(
@@ -775,21 +1075,93 @@ def create_app(engine: Engine | None = None) -> FastAPI:
 
     @app.post("/sign-out")
     def sign_out() -> RedirectResponse:
-        gate.end_session(hub().db)
         response = RedirectResponse("/scans/unlock", status_code=303)
         response.delete_cookie(gate.COOKIE, path="/")
         return response
 
     def _account_page(request: Request, notice: str = "", bad: bool = False) -> HTMLResponse:
         status = hub().status()
+        db = hub().db
+        covered = cloud.connected(db)
+        view = license.access(db, dealer_connected=covered)
+        paused = view.get("mode") == "paused"
         return templates.TemplateResponse(request, "account.html", {
             "status": status,
-            "username": gate.username(hub().db),
+            "username": gate.username(db),
             "computer": str(status.get("host_name") or ""),
-            "recovery_ready": bool(hub().db.setting("host_recovery_hash")),
+            "recovery_ready": bool(db.setting("host_recovery_hash")),
             "notice": notice,
             "notice_bad": bad,
+            "view": view,
+            "covered": covered,
+            "shared": len(db.printers()),
+            "pricing_url": license.pricing_url(),
+            "printers": db.printers() if paused else [],
+            "kept_printer": _kept_printer(db) if paused else "",
+            "company": str(db.setting(license.COMPANY, "") or ""),
         })
+
+    @app.get("/start", response_class=HTMLResponse)
+    def start_page(request: Request, notice: str = "") -> HTMLResponse:
+        if cloud.connected(hub().db) or not license.needs_choice(hub().db):
+            return RedirectResponse("/", status_code=303)
+        return templates.TemplateResponse(request, "start.html", {
+            "status": hub().status(),
+            "trial_days": license.trial_length(hub().db),
+            "notice": notice,
+        })
+
+    @app.post("/start")
+    def start_choice(choice: str = Form("")) -> RedirectResponse:
+        try:
+            license.choose(hub().db, choice)
+        except license.LicenseError as exc:
+            return RedirectResponse(f"/start?notice={quote(str(exc))}", status_code=303)
+        if choice == "dealer":
+            return RedirectResponse("/settings/dealer", status_code=303)
+        if choice == "license":
+            return RedirectResponse("/settings/license", status_code=303)
+        return RedirectResponse("/", status_code=303)
+
+    @app.get("/settings/license", response_class=HTMLResponse)
+    def license_page(request: Request, notice: str = "", bad: int = 0, move: int = 0, key: str = "") -> HTMLResponse:
+        db = hub().db
+        view = license.access(db, dealer_connected=cloud.connected(db))
+        claims = license.read_key(str(db.setting(license.KEY, "") or ""))
+        return templates.TemplateResponse(request, "license.html", {
+            "status": hub().status(),
+            "view": view,
+            "notice": notice,
+            "notice_bad": bool(bad) or bool(move),
+            "move": bool(move),
+            "key": key,
+            "shared": len(db.printers()),
+            "claims": claims or {},
+            "pricing_url": license.pricing_url(),
+            "covered": cloud.connected(db),
+        })
+
+    @app.post("/settings/license/activate")
+    def license_activate(token: str = Form(""), move: str = Form("")) -> RedirectResponse:
+        try:
+            message = license.activate(hub().db, token, move == "1")
+        except license.LicenseError as exc:
+            text = str(exc)
+            move_flag = "&move=1" if "another PC" in text else ""
+            return RedirectResponse(
+                f"/settings/license?bad=1{move_flag}&key={quote(token[:4000])}&notice={quote(text)}",
+                status_code=303,
+            )
+        return RedirectResponse(f"/settings/license?notice={quote(message)}", status_code=303)
+
+    @app.post("/settings/license/remove")
+    def license_remove() -> RedirectResponse:
+        license.remove_local(hub().db)
+        return RedirectResponse("/settings/license?notice=The%20license%20was%20removed%20from%20this%20PC.", status_code=303)
+
+    def _dealer_back(message: str, bad: bool = False) -> RedirectResponse:
+        flag = "&bad=1" if bad else ""
+        return RedirectResponse(f"/settings/dealer?notice={quote(message)}{flag}", status_code=303)
 
     @app.get("/settings/dealer", response_class=HTMLResponse)
     def dealer_page(request: Request, notice: str = "", bad: int = 0) -> HTMLResponse:
@@ -799,10 +1171,6 @@ def create_app(engine: Engine | None = None) -> FastAPI:
             "notice": notice,
             "notice_bad": bool(bad),
         })
-
-    def _dealer_back(message: str, bad: bool = False) -> RedirectResponse:
-        flag = "&bad=1" if bad else ""
-        return RedirectResponse(f"/settings/dealer?notice={quote(message)}{flag}", status_code=303)
 
     @app.post("/settings/dealer/connect")
     def dealer_connect(code: str = Form("")) -> RedirectResponse:
@@ -817,7 +1185,7 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         if not cloud.connected(db):
             return _dealer_back("This PC is not connected to a dealer.", True)
         try:
-            printers = hub().shown_printers()
+            printers = hub().report_printers()
         except Exception:
             printers = db.printers()
         result = cloud.check_in(db, printers)
@@ -834,6 +1202,27 @@ def create_app(engine: Engine | None = None) -> FastAPI:
     @app.get("/settings/account", response_class=HTMLResponse)
     def account_page(request: Request, notice: str = "", bad: int = 0) -> HTMLResponse:
         return _account_page(request, notice, bool(bad))
+
+    @app.post("/settings/account/company")
+    def account_company(company: str = Form("")) -> RedirectResponse:
+        db = hub().db
+        try:
+            license.set_company(db, company)
+            license.publish_trial(db)
+        except license.LicenseError as exc:
+            return RedirectResponse(f"/settings/account?notice={quote(str(exc))}&bad=1", status_code=303)
+        return RedirectResponse("/settings/account?notice=Company%20name%20saved.", status_code=303)
+
+    @app.post("/settings/account/copier")
+    def keep_copier(printer_id: str = Form("")) -> RedirectResponse:
+        db = hub().db
+        known = {str(row.get("id") or "") for row in db.printers()}
+        if printer_id not in known:
+            return RedirectResponse("/settings/account?notice=That%20copier%20is%20not%20on%20this%20PC.&bad=1", status_code=303)
+        if cloud.connected(db) or license.features_on(db):
+            return RedirectResponse("/?notice=This%20office%20can%20use%20every%20copier.", status_code=303)
+        db.set_setting(license.KEPT, printer_id)
+        return RedirectResponse(f"/printers/{quote(printer_id)}?notice=This%20is%20the%20one%20copier%20this%20office%20will%20use.", status_code=303)
 
     @app.post("/settings/account/name")
     def account_name(password: str = Form(""), username: str = Form("")) -> RedirectResponse:
@@ -896,7 +1285,7 @@ def create_app(engine: Engine | None = None) -> FastAPI:
                 raise ValueError(locked)
             if not gate.password_matches(db, password):
                 raise ValueError("That password does not match.")
-            gate.set_admin_local_only(db, local_only == "1")
+            gate.set_admin_local_only(db, True)
         except ValueError as exc:
             return RedirectResponse(
                 f"/settings/account?notice={quote(gate.failure_message(db, exc))}&bad=1", status_code=303,
@@ -905,7 +1294,7 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         if local_only == "1":
             note = "The admin site opens only on this PC."
         else:
-            note = "The admin site can be opened from another computer on this network. The password crosses that network."
+            note = "The admin site stays on this PC. The connection is not encrypted, so the password is not sent to other computers."
         return RedirectResponse(f"/settings/account?notice={quote(note)}", status_code=303)
 
     @app.post("/scans/setup")
@@ -913,23 +1302,23 @@ def create_app(engine: Engine | None = None) -> FastAPI:
                     scan_username: str = Form("trakori_scan"), scan_password: str = Form("")) -> RedirectResponse:
         peer = request.client.host if request.client else ""
         if not config.simulate() and not gate.from_this_pc(peer, hub().status()["ip_address"]):
-            return RedirectResponse(f"/scans?notice={quote('Open Scans on this PC to change the share.')}&bad=1", status_code=303)
+            return _scans_redirect("Open Scans on this PC to change the share.", True)
         try:
             scans.save_scan_setup(hub().db, scan_host, scan_share, scan_username, scan_password)
             note = scans.allow_copiers(hub().db)
             bad = bool(hub().db.setting("scan_share_error")) or note.startswith("The Windows prompt") or note.startswith("Windows did not")
         except ValueError as exc:
             note, bad = str(exc), True
-        return RedirectResponse(f"/scans?notice={quote(note)}&bad={1 if bad else 0}", status_code=303)
+        return _scans_redirect(note, bad)
 
     @app.post("/scans/share")
     def scans_share(request: Request) -> RedirectResponse:
         peer = request.client.host if request.client else ""
         if not config.simulate() and not gate.from_this_pc(peer, hub().status()["ip_address"]):
-            return RedirectResponse(f"/scans?notice={quote('Open Scans on this PC to allow the share.')}&bad=1", status_code=303)
+            return _scans_redirect("Open Scans on this PC to allow the share.", True)
         note = scans.allow_copiers(hub().db)
         bad = bool(hub().db.setting("scan_share_error")) or note.startswith("The Windows prompt") or note.startswith("Windows did not")
-        return RedirectResponse(f"/scans?notice={quote(note)}&bad={1 if bad else 0}", status_code=303)
+        return _scans_redirect(note, bad)
 
     @app.post("/scans/mail")
     def scans_mail(provider: str = Form("none"), smtp_host: str = Form(""), smtp_port: str = Form("587"),
@@ -946,7 +1335,75 @@ def create_app(engine: Engine | None = None) -> FastAPI:
             bad = False
         except Exception as exc:
             note, bad = str(exc) or "Mail could not be saved.", True
-        return RedirectResponse(f"/scans?notice={quote(note)}&bad={1 if bad else 0}", status_code=303)
+        return _scans_redirect(note, bad)
+
+    @app.post("/scans/scanning")
+    def scans_scanning(scan_mode: str = Form("relay"), scan_port: str = Form("2525"),
+                       office_kind: str = Form("general"), recipient_policy: str = Form("book"),
+                       office_domains: str = Form(""), approved_outside: str = Form(""),
+                       scan_block: str = Form(""), outside_daily_cap: str = Form("100"),
+                       accept_known_copier_ip: str = Form("")) -> RedirectResponse:
+        try:
+            note = scanmode.save_scanning(hub().db, {
+                "scan_mode": scan_mode, "scan_port": scan_port, "office_kind": office_kind,
+                "recipient_policy": recipient_policy, "office_domains": office_domains,
+                "approved_outside": approved_outside, "scan_block": scan_block,
+                "outside_daily_cap": outside_daily_cap,
+                "accept_known_copier_ip": "1" if accept_known_copier_ip == "1" else "",
+            })
+            smtprelay.start(hub().db)
+            bad = False
+        except ValueError as exc:
+            note, bad = str(exc), True
+        return _scans_redirect(note, bad, "closed")
+
+    @app.post("/scans/scanning/check")
+    def scans_scanning_check() -> RedirectResponse:
+        note, bad = scanmode.self_test(hub().db)
+        return _scans_redirect(note, bad, "closed")
+
+    @app.post("/scans/mail/resend")
+    def scans_mail_resend() -> RedirectResponse:
+        count = hub().db.retry_failed_scan_mail()
+        if count:
+            smtprelay.wake()
+            note, bad = f"Sending {count} scan{'s' if count != 1 else ''} again.", False
+        else:
+            note, bad = "There is no failed scan to send again.", True
+        return _scans_redirect(note, bad)
+
+    @app.post("/scans/domain")
+    def scans_domain(domain: str = Form("")) -> RedirectResponse:
+        from .scanrelay import ScanRelayError, domain_action
+        try:
+            domain_action(hub().db, "start", domain)
+            note, bad = "Add the DNS records, then check again. Scans keep going out from the TraKoRi address until this domain is verified.", False
+        except ScanRelayError as exc:
+            note, bad = str(exc), True
+        return _scans_redirect(note, bad, "closed")
+
+    @app.post("/scans/domain/check")
+    def scans_domain_check() -> RedirectResponse:
+        from .scanrelay import ScanRelayError, domain_action
+        try:
+            sender = domain_action(hub().db, "check")
+            if sender.get("sendMode") == "native":
+                note, bad = "This office domain is verified. Scans now go out from that domain.", False
+            else:
+                note, bad = "The DNS records are not verified yet. Scans still go out from the TraKoRi address.", False
+        except ScanRelayError as exc:
+            note, bad = str(exc), True
+        return _scans_redirect(note, bad, "closed")
+
+    @app.post("/scans/domain/remove")
+    def scans_domain_remove() -> RedirectResponse:
+        from .scanrelay import ScanRelayError, domain_action
+        try:
+            domain_action(hub().db, "remove")
+            note, bad = "Scans go out from the TraKoRi address again.", False
+        except ScanRelayError as exc:
+            note, bad = str(exc), True
+        return _scans_redirect(note, bad, "closed")
 
     def _accept_cert(printer: dict, accept: str) -> None:
         if str(accept or "") in {"1", "on", "true"}:
@@ -954,48 +1411,76 @@ def create_app(engine: Engine | None = None) -> FastAPI:
             allow_new_certificate(str(printer.get("ip_address") or ""))
 
     def _copier_login(user: str, password: str) -> tuple[str, str]:
-        """The copier's own account. The password is used for this request and is not saved."""
+        """The copier's own account. A blank password stays blank and is not saved.
+
+        A username with no password is how some copiers sign in. Both blank means
+        this copier asks for nothing.
+        """
+        account = str(user or "").strip()
         secret = str(password or "")
-        if not secret.strip():
+        if not account:
             return "", ""
-        account = str(user or "").strip() or "admin"
         hub().db.set_setting("copier_admin_user", account)
         return account, secret
+
+    def _remember_copier_login(user: str, password: str) -> None:
+        """Keep the copier login the hourly integration check uses. A blank password leaves the saved one."""
+        account = str(user or "").strip()
+        secret = str(password or "")
+        if account:
+            hub().db.set_setting("copier_admin_user", account)
+        if secret:
+            hub().db.set_setting("copier_admin_password", secret)
 
     def _copier_for_smtp(printer_id: str) -> dict | None:
         return next((item for item in hub().db.printers() if item["id"] == printer_id.strip()), None)
 
+    def _keep_mail_password(typed: str) -> str:
+        """A password typed on this page is saved. A blank box keeps the saved one."""
+        entered = str(typed or "").strip()
+        if entered:
+            hub().db.set_setting("copier_smtp_password", entered)
+            hub().db.set_setting("copier_smtp_password_set", "1")
+            return entered
+        return hub().db.setting("copier_smtp_password") or ""
+
     @app.post("/scans/copier-smtp/pull")
     def copier_smtp_pull(admin_user: str = Form("admin"), admin_password: str = Form(""),
-                         printer_id: str = Form(""), accept_cert: str = Form("")) -> RedirectResponse:
+                         printer_id: str = Form(""), accept_cert: str = Form(""),
+                         smtp_password: str = Form("")) -> RedirectResponse:
         printer = _copier_for_smtp(printer_id)
         if printer is None:
-            return RedirectResponse(f"/scans?notice={quote('Choose the copier to read SMTP from.')}&bad=1", status_code=303)
+            return _scans_redirect("Choose the copier to read SMTP from.", True, "open")
         label = f"{printer['brand']} {printer['model']}".strip()
         _accept_cert(printer, accept_cert)
+        _keep_mail_password(smtp_password)
         try:
             account, secret = _copier_login(admin_user, admin_password)
             view = copiersmtp.pull_smtp(printer, account, secret)
             copiersmtp.remember(hub().db, view)
+            _remember_copier_login(account, secret)
             note, bad = f"{label}: {copiersmtp.describe(view, pulled=True)}", False
         except (ValueError, OSError) as exc:
             note, bad = f"{label}: {exc}", True
-        return RedirectResponse(f"/scans?notice={quote(note)}&bad={1 if bad else 0}", status_code=303)
+        return _scans_redirect(note, bad, "open")
 
     @app.post("/scans/copier-smtp")
     def copier_smtp_push(admin_user: str = Form("admin"), admin_password: str = Form(""),
                          printer_id: str = Form(""), accept_cert: str = Form(""),
                          smtp_host: str = Form(""), smtp_port: str = Form(""),
                          smtp_security: str = Form(""), smtp_reply: str = Form(""), smtp_user: str = Form(""),
-                         smtp_password: str = Form(""), smtp_auth: str = Form("")) -> RedirectResponse:
+                         smtp_password: str = Form(""), smtp_auth: str = Form(""),
+                         smtp_certificate: str = Form("")) -> RedirectResponse:
         printer = _copier_for_smtp(printer_id)
         if printer is None:
-            return RedirectResponse(f"/scans?notice={quote('Choose the copier that should receive the SMTP settings.')}&bad=1", status_code=303)
+            return _scans_redirect("Choose the copier that should receive the SMTP settings.", True, "open")
         label = f"{printer['brand']} {printer['model']}".strip()
         _accept_cert(printer, accept_cert)
+        mail_secret = _keep_mail_password(smtp_password)
         changes = {
             "host": smtp_host, "port": smtp_port, "security": smtp_security,
-            "reply": smtp_reply, "user": smtp_user, "password": smtp_password, "auth": smtp_auth,
+            "reply": smtp_reply, "user": smtp_user, "password": mail_secret, "auth": smtp_auth,
+            "certificate": smtp_certificate,
         }
         try:
             account, secret = _copier_login(admin_user, admin_password)
@@ -1007,19 +1492,25 @@ def create_app(engine: Engine | None = None) -> FastAPI:
                 "reply": smtp_reply.strip(),
                 "security": smtp_security.strip(),
                 "auth": smtp_auth.strip(),
-                "password": smtp_password.strip(),
-                "password_set": bool(smtp_password.strip()) or hub().db.setting("copier_smtp_password_set") == "1",
+                "certificate": smtp_certificate.strip(),
+                "certificate_name": next(
+                    (item["name"] for item in kyocera_certificates() if item["id"] == smtp_certificate.strip()),
+                    "",
+                ),
+                "password": mail_secret,
+                "password_set": bool(mail_secret) or hub().db.setting("copier_smtp_password_set") == "1",
             })
+            _remember_copier_login(account, secret)
             bad = False
         except (ValueError, OSError) as exc:
             note, bad = str(exc), True
-        return RedirectResponse(f"/scans?notice={quote(f'{label}: {note}')}&bad={1 if bad else 0}", status_code=303)
+        return _scans_redirect(f"{label}: {note}", bad, "open")
 
     @app.post("/scans/copier-smtp/test")
     def copier_smtp_test(smtp_host: str = Form(""), smtp_port: str = Form(""),
                          smtp_security: str = Form(""), smtp_reply: str = Form(""), smtp_user: str = Form(""),
                          smtp_password: str = Form(""), smtp_auth: str = Form("")) -> RedirectResponse:
-        secret = smtp_password.strip() or (hub().db.setting("copier_smtp_password") or "")
+        secret = _keep_mail_password(smtp_password)
         host = smtp_host.strip()
         try:
             note = copiersmtp.check({
@@ -1037,7 +1528,7 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         if host and secret and secret in note:
             note = "The SMTP server refused the sign-in."
         hub().db.log(f"SMTP check for {host or 'the saved server'}: {'ok' if not bad else 'failed'}")
-        return RedirectResponse(f"/scans?notice={quote(note)}&bad={1 if bad else 0}", status_code=303)
+        return _scans_redirect(note, bad, "open")
 
     @app.post("/api/smtp/configure")
     async def api_smtp(request: Request) -> dict:
@@ -1102,11 +1593,15 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         })
 
     @app.get("/printers/{printer_id}", response_class=HTMLResponse)
-    def printer_page(request: Request, printer_id: str) -> HTMLResponse:
+    def printer_page(request: Request, printer_id: str, notice: str = "", bad: int = 0, tab: str = "") -> HTMLResponse:
         printer = hub().shown_printer(printer_id)
         if not printer:
             raise HTTPException(404, "That copier is not on this host.")
-        return templates.TemplateResponse(request, "printer_detail.html", _printer_view(printer, request=request))
+        view = _printer_view(printer, notice, bool(bad), request)
+        view["page_tab"] = tab if tab in {"scans", "notices", "machine"} else "printers"
+        if view["page_tab"] == "machine":
+            view["page_tab"] = "notices"
+        return templates.TemplateResponse(request, "printer_detail.html", view)
 
     @app.post("/printers/{printer_id}/prediction", response_class=HTMLResponse)
     async def save_prediction(request: Request, printer_id: str) -> HTMLResponse:
@@ -1139,7 +1634,96 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         fresh = hub().shown_printer(printer_id) or printer
         view = _printer_view(fresh, note, bad, request)
         view["open_panel"] = "predict"
+        view["page_tab"] = "notices"
         return templates.TemplateResponse(request, "printer_detail.html", view)
+
+    @app.post("/printers/{printer_id}/driver")
+    async def upload_copier_driver(printer_id: str, file: UploadFile = File(...)) -> RedirectResponse:
+        printer = hub().db.printer(printer_id)
+        if not printer:
+            raise HTTPException(404, "That copier is not on this host.")
+        payload = await file.read()
+        try:
+            driverstore.stage_copier(printer_id, str(printer.get("brand") or ""), file.filename or "driver.zip", payload)
+        except driverstore.DriverError as exc:
+            return RedirectResponse(f"/printers/{printer_id}?notice={quote(str(exc))}&bad=1", status_code=303)
+        hub().db.set_driver_file(printer_id, driverstore.copier_folder(printer_id, str(printer.get("brand") or "")))
+        hub().db.log(f"Saved a driver for {printer.get('brand')} {printer.get('model')} only")
+        note = "Saved for this copier. Create the shared printer when employees should use this file."
+        return RedirectResponse(f"/printers/{printer_id}?notice={quote(note)}", status_code=303)
+
+    @app.post("/printers/{printer_id}/driver/remove")
+    def remove_copier_driver(printer_id: str) -> RedirectResponse:
+        printer = hub().db.printer(printer_id)
+        if not printer:
+            raise HTTPException(404, "That copier is not on this host.")
+        folder = str(printer.get("driver_file") or "")
+        if folder:
+            try:
+                driverstore.discard_package(folder)
+            except driverstore.DriverError:
+                pass
+        hub().db.set_driver_file(printer_id, "")
+        hub().db.log(f"Removed the driver uploaded for {printer.get('brand')} {printer.get('model')}")
+        return RedirectResponse(
+            f"/printers/{printer_id}?notice={quote('Removed the file uploaded for this copier.')}",
+            status_code=303,
+        )
+
+    def _connect_copier(printer_id: str, admin_user: str, admin_password: str, restore: bool) -> RedirectResponse:
+        printer = hub().shown_printer(printer_id)
+        if not printer:
+            raise HTTPException(404, "That copier is not on this host.")
+        label = f"{printer['brand']} {printer['model']}".strip()
+        back = f"/printers/{printer_id}"
+        if not restore and not scanmode.listening(hub().db):
+            return RedirectResponse(f"{back}?notice={quote('Save the closed relay on the Scans page first.')}&bad=1&tab=scans", status_code=303)
+        try:
+            account, secret = _copier_login(admin_user, admin_password)
+            if restore:
+                changes = scanmode.undo_changes(hub().db, printer_id)
+                if not changes or not changes.get("host"):
+                    raise ValueError("There is no previous mail server to put back.")
+                note = copiersmtp.push_smtp(printer, account, secret, changes)
+                scanmode.clear_undo(hub().db, printer_id)
+                note = f"Put the previous mail server back. {note}"
+            else:
+                current = copiersmtp.pull_smtp(printer, account, secret)
+                scanmode.remember_undo(hub().db, printer_id, current)
+                changes = scanmode.relay_changes(hub().db, hub().ip)
+                try:
+                    note = copiersmtp.push_smtp(printer, account, secret, changes)
+                except ValueError as exc:
+                    if "choices" not in str(exc).lower():
+                        raise
+                    relaxed = dict(changes)
+                    relaxed["security"] = ""
+                    relaxed["auth"] = ""
+                    note = copiersmtp.push_smtp(printer, account, secret, relaxed)
+                    note += " The copier kept its own security and sign-in words. If a scan does not arrive, set those on the copier to no encryption and sign-in."
+                note = f"This copier now sends scans to TraKoRi. {note}"
+            bad = False
+        except (ValueError, OSError) as exc:
+            note, bad = str(exc), True
+        return RedirectResponse(f"{back}?notice={quote(f'{label}: {note}')}&bad={1 if bad else 0}&tab=scans", status_code=303)
+
+    @app.post("/printers/{printer_id}/one-touch")
+    def printer_one_touch(printer_id: str, one_touch: str = Form("")) -> RedirectResponse:
+        """Older copier pages posted here. One Touch is chosen on the address book."""
+        return RedirectResponse(
+            "/address-book?notice=" + quote("Choose One Touch on the address book.") + "&bad=0",
+            status_code=303,
+        )
+
+    @app.post("/printers/{printer_id}/scan-connect")
+    def printer_scan_connect(printer_id: str, admin_user: str = Form("admin"),
+                             admin_password: str = Form("")) -> RedirectResponse:
+        return _connect_copier(printer_id, admin_user, admin_password, False)
+
+    @app.post("/printers/{printer_id}/scan-connect/undo")
+    def printer_scan_undo(printer_id: str, admin_user: str = Form("admin"),
+                          admin_password: str = Form("")) -> RedirectResponse:
+        return _connect_copier(printer_id, admin_user, admin_password, True)
 
     def _job_source(printer: dict, requested: str) -> str:
         names = _share_names(printer)
@@ -1175,8 +1759,6 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         if proposal:
             for item in proposal.get("selected") or []:
                 chosen[item["feature"]] = item["option"]
-            if not queue_name:
-                queue_name = str(proposal.get("queue_name") or "")
         elif preset:
             for item in aijobs.saved_choices(hub().db, source):
                 chosen[item["feature"]] = item["option"]
@@ -1209,21 +1791,32 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         printer = _job_printer(printer_id)
         return templates.TemplateResponse(request, "job.html", _job_context(printer, notice, bool(bad), source=driver))
 
-    @app.post("/printers/{printer_id}/job/suggest", response_class=HTMLResponse)
-    async def job_suggest(request: Request, printer_id: str, queue_name: str = Form(""), prompt: str = Form(""),
-                          source: str = Form(""), picture: UploadFile | None = File(None)) -> HTMLResponse:
+    @app.post("/printers/{printer_id}/job/apply", response_class=HTMLResponse)
+    async def job_apply(request: Request, printer_id: str, queue_name: str = Form(""), prompt: str = Form(""),
+                        source: str = Form(""), picture: UploadFile | None = File(None)) -> HTMLResponse:
         printer = _job_printer(printer_id)
         image = b""
         if picture is not None and picture.filename:
             image = await picture.read()
         driver = _job_source(printer, source)
         try:
-            proposal = aijobs.suggest(hub(), printer_id, driver, prompt, image or None, queue_name)
-            note, bad = "", False
+            proposal = aijobs.apply_described(hub(), printer_id, driver, prompt, image or None, queue_name)
+            done = proposal.get("done") or []
+            missing = proposal.get("warnings") or []
+            if done and missing:
+                note = f"Applied {len(done)} setting{'s' if len(done) != 1 else ''} on {driver}. {len(missing)} could not be applied."
+                bad = False
+            elif done:
+                note = f"Applied {len(done)} setting{'s' if len(done) != 1 else ''} on {driver}."
+                bad = False
+            else:
+                note = "Nothing was changed."
+                bad = True
         except aijobs.JobError as exc:
             proposal, note, bad = None, str(exc), True
+        fresh = _job_printer(printer_id)
         return templates.TemplateResponse(
-            request, "job.html", _job_context(printer, note, bad, prompt, queue_name, proposal, driver),
+            request, "job.html", _job_context(fresh, note, bad, prompt, queue_name, proposal, driver),
         )
 
     @app.post("/printers/{printer_id}/job/create", response_class=HTMLResponse)
@@ -1306,14 +1899,109 @@ def create_app(engine: Engine | None = None) -> FastAPI:
                 status_code=303,
             )
 
-    def _printer_view(printer: dict, notice: str = "", bad: bool = False, request: Request | None = None, open_panel: str = "") -> dict:
-        supplies = printer.get("supplies") if isinstance(printer.get("supplies"), dict) else {}
-        detected = printer.get("finisher_capabilities") if isinstance(printer.get("finisher_capabilities"), list) else []
+    def _monitor_for(printer: dict) -> dict:
+        try:
+            view = monitor.for_page(hub().db, printer, fresh=False)
+        except Exception:
+            view = {}
+        return view if isinstance(view, dict) else {}
+
+    def _supply_rows(printer: dict) -> list:
+        rows = _monitor_for(printer).get("supply_rows") or []
+        return rows if isinstance(rows, list) else []
+
+    def _copier_notices(printer: dict, view: dict, supplies: list) -> list[dict[str, str]]:
+        """Warnings, errors, and other facts the office should see for this copier."""
+        notices: list[dict[str, str]] = []
+
+        def add(level: str, title: str, text: str) -> None:
+            message = " ".join(str(text or "").split())
+            if not message:
+                return
+            if any(row["text"] == message for row in notices):
+                return
+            notices.append({"level": level, "title": title, "text": message})
+
+        add("error", "Error", str(printer.get("last_error") or ""))
+        add("warning", "Address", str(printer.get("address_warning") or ""))
+        status = " ".join(str(printer.get("status") or "").split())
+        short = status.upper() in {"ONLINE", "PROVISIONED", "OFFLINE", "ERROR", "SLEEPING", "PRINTING", "READY", "DISCOVERED"} or status.lower() in {"printing", "warming up", "ready"}
+        if status and not short:
+            add("error", "Copier", status)
+        elif status.upper() == "OFFLINE":
+            add("error", "Offline", "This copier cannot be reached right now.")
+        if not printer.get("driver_installed"):
+            add("warning", "Driver", "The driver is not saved on this PC.")
+        elif not printer.get("queue_ready"):
+            add("warning", "Shared printer", "The shared printer has not been created yet.")
+        for alert in view.get("alerts") or []:
+            if isinstance(alert, dict):
+                level = "error" if str(alert.get("severity") or "") == "critical" else "warning"
+                add(level, "Alert", str(alert.get("text") or ""))
+            else:
+                add("warning", "Alert", str(alert))
+        for row in supplies or []:
+            if not isinstance(row, dict):
+                continue
+            percent = row.get("percent")
+            label = str(row.get("label") or "Supply")
+            note = str(row.get("note") or "")
+            if isinstance(percent, int) and percent <= 10:
+                add("warning", "Supply", f"{label} is at {percent}%.")
+            elif note and any(word in note.lower() for word in ("low", "empty", "replace", "missing")):
+                add("warning", "Supply", f"{label}: {note}")
+        for tray in view.get("paper") or []:
+            if not isinstance(tray, dict):
+                continue
+            label = str(tray.get("label") or "").strip()
+            name = str(tray.get("name") or "Tray").strip() or "Tray"
+            if label and any(word in label.lower() for word in ("empty", "low", "out", "missing")):
+                add("warning", "Paper", f"{name}: {label}")
+        for line in view.get("security") or []:
+            text = str(line or "")
+            if any(word in text.lower() for word in ("factory password", "public", "telnet is open", "ftp is open", "tls 1.0", "only on http")):
+                add("warning", "Security", text)
+        prediction = view.get("prediction") if isinstance(view.get("prediction"), dict) else {}
+        for key, title in (("toner", "Toner"), ("parts", "Parts"), ("life", "Life"), ("size", "Volume"), ("lease", "Lease")):
+            rows = prediction.get(key)
+            if isinstance(rows, dict):
+                rows = [rows]
+            if not isinstance(rows, list):
+                continue
+            for row in rows:
+                if isinstance(row, dict) and row.get("act"):
+                    add("warning", title, str(row.get("text") or ""))
+        scans = view.get("scans") if isinstance(view.get("scans"), dict) else {}
+        failed = scans.get("failed")
+        if isinstance(failed, int) and failed:
+            add("error", "Scans", f"{failed} scan{'s' if failed != 1 else ''} did not send.")
+        return notices
+
+    def _home_note(printer: dict) -> str:
+        last = " ".join(str(printer.get("last_error") or "").split())
+        if last:
+            return last
+        warning = " ".join(str(printer.get("address_warning") or "").split())
+        if warning:
+            return warning
+        status = " ".join(str(printer.get("status") or "").split())
+        short = status.upper() in {"ONLINE", "PROVISIONED", "OFFLINE", "ERROR", "SLEEPING", "PRINTING", "READY", "DISCOVERED"} or status.lower() in {"printing", "warming up", "ready"}
+        if status and not short:
+            return status
+        if status.upper() == "OFFLINE":
+            return "This copier cannot be reached right now."
+        if not printer.get("driver_installed"):
+            return "The driver is not saved on this PC."
+        return ""
+
+    def _printer_view(printer: dict, notice: str = "", bad: bool = False, request: Request | None = None) -> dict:
         if "driver_installed" not in printer:
             fresh = hub().shown_printer(str(printer.get("id") or ""))
             if fresh:
                 printer = fresh
         shown = dict(printer)
+        monitor_view = _monitor_for(shown)
+        supply_rows = monitor_view.get("supply_rows") if isinstance(monitor_view.get("supply_rows"), list) else []
         if not config.simulate():
             chosen = driverstore.choose(printer)
             if chosen:
@@ -1345,14 +2033,24 @@ def create_app(engine: Engine | None = None) -> FastAPI:
             "status": hub().status(),
             "printer": shown,
             "profiles": profiles,
-            "supplies": fingerprint.present_supplies(supplies),
-            "monitor": monitor.for_page(hub().db, printer),
-            "features": fingerprint.present_features(printer.get("features") if isinstance(printer.get("features"), dict) else {}, detected),
             "notice": notice,
             "notice_bad": bad,
-            "open_panel": open_panel,
             "groups_on": hub().db.groups_enabled(),
             "on_office_pc": bool(request and _on_office_pc(request)),
+            "scan_undo": scanmode.has_undo(hub().db, str(printer.get("id") or "")),
+            "scan_listening": scanmode.listening(hub().db),
+            "scan_port": scanmode.active_port(hub().db),
+            "scan_server": scanmode.scan_server(hub().db, str(hub().ip or "")),
+            "scan_sender": scanmode.mailbox_address(hub().db),
+            "scan_mail": scanrelay.refresh_sender(hub().db),
+            "scan_on_network": scanmode.copiers_on_this_network(hub().db),
+            "relay_user": "trakori",
+            "relay_password": scans.inbound_password(hub().db) if scanmode.listening(hub().db) else "",
+            "admin_user": hub().db.setting("copier_admin_user") or "admin",
+            "monitor": monitor_view,
+            "supplies": supply_rows,
+            "notices": _copier_notices(shown, monitor_view, supply_rows),
+            "open_panel": "",
         }
 
     def _driver_row(printer: dict, profile_id: int) -> dict | None:
@@ -1491,41 +2189,11 @@ def create_app(engine: Engine | None = None) -> FastAPI:
             "status": hub().status(), "printers": shown, "holdout": holdout,
             "computer": computer, "person": person, "groups_on": groups_on,
             "sign_code": "" if guest else clientsign.short_code(),
-            "download_hashes": [] if guest else _download_hashes(),
             "point_and_print": hub().db.setting("point_and_print") == "1",
             "guest": guest,
             "notice": notice,
             "client_os": kind,
         })
-
-    def _download_hashes() -> list[dict[str, str]]:
-        """SHA-256 of the files this PC serves. Shown on this PC only, not on the network page."""
-        host = _client_host()
-        shown_now = tuple(
-            (str(item.get("id") or ""), str(item.get("shared_name") or ""), str(item.get("status") or ""))
-            for item in hub().shown_printers()
-        )
-        stamp = (host, config.port(), clientsign.short_code(), shown_now)
-        cached = getattr(app.state, "download_hash_cache", None)
-        if cached and cached[0] == stamp:
-            return cached[1]
-        rows: list[dict[str, str]] = []
-        try:
-            payload = build_connect_exe(host, config.port())
-        except Exception:
-            payload = b""
-        if payload:
-            rows.append({"name": "TraKoRi-Connect.exe", "sha256": hashlib.sha256(payload).hexdigest()})
-        try:
-            pkg, image = build_pkg_and_dmg(host, config.port(), hub().shown_printers())
-        except Exception:
-            pkg, image = b"", b""
-        if pkg:
-            rows.append({"name": "TraKoRi-Connect.pkg", "sha256": hashlib.sha256(pkg).hexdigest()})
-        if image:
-            rows.append({"name": "TraKoRi-Connect.dmg", "sha256": hashlib.sha256(image).hexdigest()})
-        app.state.download_hash_cache = (stamp, rows)
-        return rows
 
     @app.post("/install/point-and-print")
     def point_and_print_post(enabled: str = Form("")) -> RedirectResponse:
@@ -1637,10 +2305,12 @@ def create_app(engine: Engine | None = None) -> FastAPI:
             saved.append(item)
         users = 0
         count = 0
+        host_name = str(hub().status().get("host_name") or "").split(".")[0].lower()
         for item in saved:
+            found_name = str(item.get("name") or "").split(".")[0].lower()
             computer_id = db.remember_computer(
                 item["name"], item.get("ip") or "", item.get("mac") or "",
-                adopt_address=bool(item.get("local")),
+                adopt_address=bool(item.get("local")) or bool(host_name and found_name == host_name),
             )
             if item.get("accounts_read") and computer_id:
                 names = [name for name in item.get("accounts") or [] if computers.keep_account(name)]
@@ -1850,6 +2520,48 @@ def create_app(engine: Engine | None = None) -> FastAPI:
     def api_status() -> dict:
         return hub().status()
 
+    @app.get("/api/copiers/status")
+    def api_copier_status() -> dict:
+        shown = {str(printer.get("id") or ""): printer for printer in hub().shown_printers()}
+        rows = []
+        attention = 0
+        for row in hub().copier_status():
+            printer = dict(shown.get(str(row.get("id") or "")) or {})
+            status = str(row.get("status") or printer.get("status") or "")
+            if status:
+                printer["status"] = status
+            note = _home_note(printer)
+            needs = bool(note) or status.upper() in {"OFFLINE", "ERROR"} or not printer.get("driver_installed")
+            if needs:
+                attention += 1
+            rows.append({
+                "id": str(row.get("id") or ""),
+                "status": status,
+                "tone": str(row.get("tone") or printer.get("status_tone") or ""),
+                "note": note,
+                "attention": needs,
+                "brand": str(printer.get("brand") or ""),
+                "model": str(printer.get("model") or ""),
+                "driver_installed": bool(printer.get("driver_installed")),
+                "last_error": str(printer.get("last_error") or ""),
+                "address_warning": str(printer.get("address_warning") or ""),
+            })
+        return {"copiers": rows, "attention": attention}
+
+    @app.get("/api/printers/{printer_id}/notices")
+    def api_printer_notices(printer_id: str) -> dict:
+        printer = hub().shown_printer(printer_id)
+        if not printer:
+            raise HTTPException(404, "That copier is not on this host.")
+        view = _monitor_for(printer)
+        supplies = view.get("supply_rows") if isinstance(view.get("supply_rows"), list) else []
+        return {
+            "id": printer_id,
+            "status": str(printer.get("status") or ""),
+            "tone": str(printer.get("status_tone") or ""),
+            "notices": _copier_notices(printer, view, supplies),
+        }
+
     @app.post("/api/discover")
     async def api_discover(request: Request) -> dict:
         try:
@@ -1894,6 +2606,8 @@ def create_app(engine: Engine | None = None) -> FastAPI:
             return []
         rows = []
         for printer in hub().shown_printers():
+            if _withheld(hub().db, str(printer.get("id") or "")):
+                continue
             profiles = {row["share_name"]: row for row in hub().db.queue_profiles(str(printer["id"]))}
             shares = [str(printer.get("shared_name") or "")]
             for name in profiles:
@@ -1911,8 +2625,16 @@ def create_app(engine: Engine | None = None) -> FastAPI:
                 stamp = str((profiles.get(share) or {}).get("devmode_hash") or "")
                 rows.append({
                     "id": printer["id"],
+                    "brand": printer["brand"],
+                    "model": printer["model"],
+                    "serial_number": printer["serial_number"],
+                    "ip_address": printer["ip_address"],
+                    "mac_address": printer["mac_address"],
                     "status": printer["status"],
+                    "supplies": printer["supplies"] if isinstance(printer["supplies"], dict) else {},
+                    "finishers": printer["finisher_capabilities"] if isinstance(printer["finisher_capabilities"], list) else [],
                     "shared_name": share,
+                    "driver_name": printer["driver_name"],
                     "driver_revision": f"{base}-{stamp[:12]}" if stamp else base,
                 })
         return rows
@@ -2161,9 +2883,9 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         try:
             label = driverstore.discard_package(package)
         except driverstore.DriverError as exc:
-            return RedirectResponse(f"/?notice={quote(str(exc))}", status_code=303)
+            return RedirectResponse(f"/drivers?notice={quote(str(exc))}&bad=1", status_code=303)
         hub().db.log(f"Removed driver package {label}")
-        return RedirectResponse(f"/?notice={quote(f'Removed the {label} driver package from this computer.')}", status_code=303)
+        return RedirectResponse(f"/drivers?notice={quote(f'Removed the {label} driver package from this computer.')}", status_code=303)
 
     @app.post("/printers/{printer_id}/drivers/{profile_id}/defaults", response_class=HTMLResponse)
     def edit_defaults(request: Request, printer_id: str, profile_id: int,
@@ -2243,6 +2965,11 @@ def create_app(engine: Engine | None = None) -> FastAPI:
 
     @app.post("/discovery/add")
     def discovery_add(job: str = Form(""), pick: list[str] = Form(default=[])) -> RedirectResponse:
+        db = hub().db
+        if not cloud.connected(db):
+            block = license.add_block(db, len(db.printers()), len(pick) or 1)
+            if block:
+                return RedirectResponse(f"/discovery?job={quote(job)}&notice={quote(block)}", status_code=303)
         try:
             note = hub().add_discovered(job, pick)
         except ValueError as exc:
@@ -2326,7 +3053,9 @@ def create_app(engine: Engine | None = None) -> FastAPI:
             payload = build_connect_exe(host, config.port())
         except Exception as exc:
             raise HTTPException(500, str(exc)) from exc
-        return _signed_body(payload, "application/octet-stream", "TraKoRi-Connect.exe")
+        return Response(payload, media_type="application/octet-stream", headers={
+            "Content-Disposition": "attachment; filename=TraKoRi-Connect.exe",
+        })
 
     def _mac_packages() -> tuple[bytes, bytes]:
         host = _client_host()
@@ -2342,12 +3071,16 @@ def create_app(engine: Engine | None = None) -> FastAPI:
     @app.get("/api/client/TraKoRi-Connect.pkg")
     def mac_connect_pkg() -> Response:
         pkg, _image = _mac_packages()
-        return _signed_body(pkg, "application/octet-stream", "TraKoRi-Connect.pkg")
+        return Response(pkg, media_type="application/octet-stream", headers={
+            "Content-Disposition": "attachment; filename=TraKoRi-Connect.pkg",
+        })
 
     @app.get("/api/client/TraKoRi-Connect.dmg")
     def mac_connect_dmg() -> Response:
         _pkg, image = _mac_packages()
-        return _signed_body(image, "application/octet-stream", "TraKoRi-Connect.dmg")
+        return Response(image, media_type="application/octet-stream", headers={
+            "Content-Disposition": "attachment; filename=TraKoRi-Connect.dmg",
+        })
 
     @app.get("/api/client/TraKoRi-Connect.bat")
     def windows_connect_bat() -> Response:
@@ -2358,7 +3091,6 @@ def create_app(engine: Engine | None = None) -> FastAPI:
 
     @app.get("/api/client/windows-connect/{queue_id}")
     def windows_connect(request: Request, queue_id: str, policy: int = 0, computer: str = "", user: str = "") -> Response:
-        del policy  # The link cannot turn off Windows' driver-install check. Only this PC's setting can.
         _note_reported_account(request, computer, user)
         as_bat = queue_id.endswith(".bat")
         if as_bat:
@@ -2366,6 +3098,8 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         printer = hub().db.printer_by_share(queue_id) or hub().db.printer(queue_id)
         if not printer:
             raise HTTPException(404, "That printer is not shared from this host.")
+        if _withheld(hub().db, str(printer.get("id") or "")):
+            raise HTTPException(403, license.PAUSED)
         share = str(printer.get("shared_name") or "")
         if not _client_may_use(request, share, computer, user):
             raise HTTPException(404, "That driver is not assigned to this Windows account.")
@@ -2374,6 +3108,7 @@ def create_app(engine: Engine | None = None) -> FastAPI:
             url = f"http://{host}:{config.port()}/api/client/windows-connect/{printer['id']}"
             body = double_click_bat(url).encode("utf-8")
             return _signed_body(body, "application/octet-stream", f"TraKoRi-Connect-{printer['shared_name']}.bat")
+        del policy  # The link cannot turn off Windows' driver-install check. Only this PC's setting can.
         script = connect_script(
             host, printer["shared_name"], printer["id"],
             point_and_print=hub().db.setting("point_and_print") == "1",
@@ -2387,6 +3122,8 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         printer = hub().db.printer(printer_id)
         if not printer:
             raise HTTPException(404, "Unknown printer.")
+        if _withheld(hub().db, printer_id):
+            raise HTTPException(403, license.PAUSED)
         allowed = [
             share for share in _share_names(printer)
             if _client_may_use(request, share, computer, user)
@@ -2410,11 +3147,7 @@ def create_app(engine: Engine | None = None) -> FastAPI:
     @app.websocket("/api/ws/discovery/{job_id}")
     async def discovery_ws(socket: WebSocket, job_id: str) -> None:
         peer = socket.client.host if socket.client else ""
-        db = hub().db
-        if gate.admin_local_only(db) and not _from_this_pc(peer, str(hub().ip or ""), config.simulate()):
-            await socket.close(code=1008)
-            return
-        if not config.simulate() and (not gate.password_set(db) or not gate.allowed(dict(socket.cookies), db)):
+        if gate.admin_local_only(hub().db) and not _from_this_pc(peer, str(hub().ip or ""), config.simulate()):
             await socket.close(code=1008)
             return
         await socket.accept()

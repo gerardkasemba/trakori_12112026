@@ -1,0 +1,24 @@
+{
+  "name": "host",
+  "version": "1.0.0",
+  "description": "TraKoRi is the print host for one office. It runs on a Windows PC that stays on. Employees do not install TraKoRi. They add the shared printer from that PC.",
+  "main": "index.js",
+  "directories": {
+    "test": "tests"
+  },
+  "scripts": {
+    "css": "tailwindcss -c tailwind.config.js -i ./trakori/static/src/input.css -o ./trakori/static/tailwind.css --minify",
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "devDependencies": {
+    "tailwindcss": "^3.4.17"
+  },
+  "dependencies": {
+    "@fontsource/ibm-plex-sans": "^5.3.1",
+    "@fontsource/sora": "^5.3.1"
+  }
+}

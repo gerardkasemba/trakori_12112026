@@ -6,147 +6,245 @@
 <title>{% block title %}TraKoRi{% endblock %}</title>
 <link rel="icon" href="/static/trakori-app-icon.svg" type="image/svg+xml">
 {% block head %}{% endblock %}
-<link rel="stylesheet" href="/static/style.css?v=78">
+<link rel="stylesheet" href="/static/tailwind.css?v=10">
+<link rel="stylesheet" href="/static/widgets.css?v=10">
 <script>document.documentElement.classList.add("js")</script>
 <script src="/static/htmx.min.js?v=71"></script>
 </head>
 {% set path = request.url.path %}
 {% set signing_in = path == '/scans/unlock' or path == '/setup' or path.startswith('/recover') %}
-<body class="{{ 'gate' if signing_in else ('guest' if guest else '') }}">
+<body class="font-body {{ 'gate' if signing_in else ('guest' if guest else '') }}">
 {% if signing_in %}
 <div class="gate-brand">
   <img class="welcome-logo" src="/static/trakori-logo.svg" alt="TraKoRi">
 </div>
 {% elif guest %}
-<div class="topbar">
+<div class="flex items-center gap-3 px-5 py-3" style="background:var(--side-bg);color:var(--side-text)">
   <a class="mark" href="/install">
     <img class="brand-logo" src="/static/trakori-logo-light-on-dark.svg" alt="TraKoRi">
   </a>
 </div>
-{% elif not signing_in %}
-<div class="topbar">
-  <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="office-nav">
-    <svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
-    Menu
-  </button>
-  <a class="mark" href="/">
-    <img class="brand-logo" src="/static/trakori-logo-light-on-dark.svg" alt="TraKoRi">
-  </a>
-</div>
-<div class="nav-backdrop" hidden></div>
-<header class="sidebar" id="office-nav">
-  <button class="menu-close" type="button">Close</button>
-  <a class="mark" href="/">
-    <img class="brand-logo" src="/static/trakori-logo-light-on-dark.svg" alt="TraKoRi">
-  </a>
-  <div class="here">
-    <span class="dot" aria-hidden="true"></span>
-    <div>
-      <strong>This computer</strong>
-      <span>{{ status.host_name }}</span>
-      <span>localhost:{{ status.port }}</span>
+{% else %}
+<div class="flex h-full">
+  <aside id="sidebar" class="sidebar fixed z-30 inset-y-0 left-0 w-64 flex flex-col -translate-x-full md:translate-x-0 transition-transform">
+    <div class="h-16 flex items-center justify-between gap-2.5 px-5" style="border-bottom:1px solid rgba(246,241,232,.10)">
+      <a class="mark min-w-0" href="/">
+        <img class="brand-logo" src="/static/trakori-logo-light-on-dark.svg" alt="TraKoRi">
+      </a>
+      <span class="text-[11px] leading-tight shrink-0" style="color:rgba(246,241,232,.6)">Office</span>
     </div>
-  </div>
-  <nav>
-    <p>On this PC</p>
-    <a href="/" class="{{ 'active' if path == '/' or path.startswith('/printers') else '' }}">
-      <svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v=52#copier"/></svg>
-      <span>Copiers</span>
-    </a>
-    <a href="/queue" class="{{ 'active' if path.startswith('/queue') else '' }}">
-      <svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v=52#queue"/></svg>
-      <span>Queue</span>
-    </a>
-    <a href="/discovery" class="{{ 'active' if path.startswith('/discovery') else '' }}">
-      <svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v=52#search"/></svg>
-      <span>Find copiers</span>
-    </a>
-    <a href="/users" class="{{ 'active' if path.startswith('/users') else '' }}">
-      <svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v=52#pc"/></svg>
-      <span>Users</span>
-    </a>
-    <a href="/settings/account" class="{{ 'active' if path.startswith('/settings/account') else '' }}">
-      <svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v=55#user"/></svg>
-      <span>Account</span>
-    </a>
-    <a href="/settings/dealer" class="{{ 'active' if path.startswith('/settings/dealer') else '' }}">
-      <svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v=52#group"/></svg>
-      <span>Dealer connection</span>
-    </a>
-    <a href="/settings/ai" class="{{ 'active' if path.startswith('/settings/ai') else '' }}">
-      <svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v=52#key"/></svg>
-      <span>AI connection</span>
-    </a>
-    <p>People</p>
-    <a href="/scans" class="{{ 'active' if path.startswith('/scans') else '' }}">
-      <svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v=52#scan"/></svg>
-      <span>Scans</span>
-    </a>
-    <a href="/address-book" class="{{ 'active' if path.startswith('/address-book') else '' }}">
-      <svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v=52#book"/></svg>
-      <span>Address book</span>
-    </a>
-    <p>Other devices</p>
-    <a href="/install" class="{{ 'active' if path.startswith('/install') else '' }}">
-      <svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v=52#download"/></svg>
-      <span>Add printer</span>
-    </a>
-  </nav>
-  <div class="lan">
-    {% if session_name %}
-    <div class="session">
-      <p>Signed in</p>
-      <strong>{{ session_name }}</strong>
+    <nav class="flex-1 px-3 py-4 space-y-1 text-sm overflow-y-auto">
+      <a href="/" class="navlink w-full flex items-center gap-3 px-3 py-2 rounded-lg font-medium" {% if path == '/' %}aria-current="true"{% endif %}>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
+        Overview
+      </a>
+      <a href="/copiers" class="navlink w-full flex items-center gap-3 px-3 py-2 rounded-lg font-medium" {% if path == '/copiers' or path.startswith('/printers') %}aria-current="true"{% endif %}>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 9V4h12v5"/><rect x="4" y="9" width="16" height="7" rx="2"/><path d="M7 16h10v4H7z"/></svg>
+        Copiers
+      </a>
+      <a href="/scans" class="navlink w-full flex items-center gap-3 px-3 py-2 rounded-lg font-medium" {% if path.startswith('/scans') %}aria-current="true"{% endif %}>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 7 8 6 8-6"/></svg>
+        Scan to email
+      </a>
+      <a href="/address-book" class="navlink w-full flex items-center gap-3 px-3 py-2 rounded-lg font-medium" {% if path.startswith('/address-book') %}aria-current="true"{% endif %}>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 4h13a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5z"/><path d="M5 4v16"/><circle cx="12" cy="10" r="2"/><path d="M9.5 15c.5-1.5 4.5-1.5 5 0"/></svg>
+        Address book
+      </a>
+      <a href="/drivers" class="navlink w-full flex items-center gap-3 px-3 py-2 rounded-lg font-medium" {% if path.startswith('/drivers') %}aria-current="true"{% endif %}>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3v12"/><path d="m8 11 4 4 4-4"/><path d="M5 21h14"/></svg>
+        Drivers
+      </a>
+      <a href="/activity" class="navlink w-full flex items-center gap-3 px-3 py-2 rounded-lg font-medium" {% if path.startswith('/activity') %}aria-current="true"{% endif %}>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 12h4l2 6 4-14 2 8h6"/></svg>
+        Activity
+      </a>
+      <p class="px-3 pt-3 text-[11px] font-semibold uppercase tracking-wide" style="color:rgba(246,241,232,.45)">On this PC</p>
+      <a href="/queue" class="navlink w-full flex items-center gap-3 px-3 py-2 rounded-lg font-medium" {% if path.startswith('/queue') %}aria-current="true"{% endif %}>
+        <svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v=52#queue"/></svg>
+        Queue
+      </a>
+      <a href="/discovery" class="navlink w-full flex items-center gap-3 px-3 py-2 rounded-lg font-medium" {% if path.startswith('/discovery') %}aria-current="true"{% endif %}>
+        <svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v=52#search"/></svg>
+        Find copiers
+      </a>
+      <a href="/users" class="navlink w-full flex items-center gap-3 px-3 py-2 rounded-lg font-medium" {% if path.startswith('/users') %}aria-current="true"{% endif %}>
+        <svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v=52#pc"/></svg>
+        Users
+      </a>
+      <a href="/install" class="navlink w-full flex items-center gap-3 px-3 py-2 rounded-lg font-medium" {% if path.startswith('/install') %}aria-current="true"{% endif %}>
+        <svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v=52#download"/></svg>
+        Add printer
+      </a>
+      <p class="px-3 pt-3 text-[11px] font-semibold uppercase tracking-wide" style="color:rgba(246,241,232,.45)">Settings</p>
+      <a href="/settings/account" class="navlink w-full flex items-center gap-3 px-3 py-2 rounded-lg font-medium" {% if path.startswith('/settings/account') %}aria-current="true"{% endif %}>
+        <svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v=55#user"/></svg>
+        Account
+      </a>
+      <a href="/settings/license" class="navlink w-full flex items-center gap-3 px-3 py-2 rounded-lg font-medium" {% if path.startswith('/settings/license') or path == '/start' %}aria-current="true"{% endif %}>
+        <svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v=52#key"/></svg>
+        License
+      </a>
+      <a href="/settings/dealer" class="navlink w-full flex items-center gap-3 px-3 py-2 rounded-lg font-medium" {% if path.startswith('/settings/dealer') %}aria-current="true"{% endif %}>
+        <svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v=52#group"/></svg>
+        Dealer connection
+      </a>
+      <a href="/settings/ai" class="navlink w-full flex items-center gap-3 px-3 py-2 rounded-lg font-medium" {% if path.startswith('/settings/ai') %}aria-current="true"{% endif %}>
+        <svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v=52#key"/></svg>
+        AI connection
+      </a>
+    </nav>
+    <div class="p-3" style="border-top:1px solid rgba(246,241,232,.10)">
+      <div class="flex items-center gap-3 px-2 py-2 rounded-lg">
+        <div class="w-8 h-8 rounded-full grid place-items-center text-xs font-semibold" style="background:rgba(246,241,232,.10);color:var(--side-text)">{{ (office_name or status.host_name or "TK")[:2]|upper }}</div>
+        <div class="min-w-0">
+          <div class="text-sm font-medium truncate" style="color:var(--side-text)">{{ office_name or status.host_name }}</div>
+          <div class="text-[11px] truncate flex items-center gap-1.5" style="color:rgba(246,241,232,.6)"><span class="w-1.5 h-1.5 rounded-full" style="background:var(--online)"></span>Host online</div>
+        </div>
+      </div>
+      {% if session_name %}
+      <p class="px-2 pt-1 text-[11px]" style="color:rgba(246,241,232,.6)">Signed in · {{ session_name }}</p>
+      <div class="mt-2 grid gap-1.5 px-1">
+        <form method="post" action="/sign-out">
+          <button class="navlink w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-sm" type="submit">Sign out</button>
+        </form>
+      </div>
+      {% endif %}
     </div>
-    <div class="session-actions">
-      <a class="btn quiet" href="/settings/account"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v=55#user"/></svg>Account settings</a>
-      <form method="post" action="/sign-out" class="sign-out">
-        <button class="btn quiet" type="submit"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v=52#key"/></svg>Sign out</button>
-      </form>
-    </div>
-    {% endif %}
-    {% if admin_local_only %}
-    <p>This site stays on this PC.<br>Other computers use TraKoRi-Connect.</p>
-    {% else %}
-    <p>Other devices open<br><strong>http://{{ status.host_name }}:{{ status.port }}</strong></p>
-    {% endif %}
-  </div>
-</header>
+  </aside>
+  <div id="scrim" class="fixed inset-0 bg-black/40 z-20 hidden md:hidden"></div>
+
+  <div class="flex-1 flex flex-col min-w-0 md:ml-64">
+    <header class="h-16 flex items-center gap-3 px-4 sm:px-6 border-b border-line bg-surface sticky top-0 z-10">
+      <button id="menuBtn" class="md:hidden p-2 -ml-2 rounded-lg text-muted hover:bg-raised" aria-label="Open menu" aria-expanded="false" aria-controls="sidebar">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+        <span class="sr-only">Menu</span>
+      </button>
+      <div class="md:hidden">
+        <a class="mark" href="/">
+          <img class="brand-logo" src="/static/trakori-logo.svg" alt="TraKoRi">
+        </a>
+      </div>
+      <div class="flex items-center gap-2">
+        {% set attention_count = printers_attention|default(0) %}
+        <span class="inline-flex items-center gap-1.5 rounded-full {{ 'bg-warn-bg text-warn' if attention_count else 'bg-good-bg text-good' }} px-2.5 py-1 text-xs font-semibold" data-attention-pill>
+          <span class="w-1.5 h-1.5 rounded-full {{ 'bg-warn' if attention_count else 'bg-good' }}"></span>
+          {% if attention_count %}{{ attention_count }} need{{ 's' if attention_count == 1 else '' }} attention{% else %}All working{% endif %}
+        </span>
+      </div>
+      <div class="ml-auto flex items-center gap-2">
+        <label class="relative hidden sm:block">
+          <svg class="absolute left-3 top-1/2 -translate-y-1/2 text-muted" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3-3"/></svg>
+          <input id="search" type="text" placeholder="Search copiers or contacts" class="w-64 bg-raised border border-line rounded-lg pl-9 pr-3 py-2 text-sm text-ink placeholder:text-muted focus:outline-none">
+        </label>
+      </div>
+    </header>
+
+    <main class="flex-1 overflow-auto px-4 sm:px-6 py-6">
 {% endif %}
-<main>
+{% if signing_in %}<main class="px-4 py-6">{% elif guest %}<main class="w-full px-4 py-6 sm:px-6">{% endif %}
+{% if update_offer or license_banner %}<div class="message-banners">{% endif %}
+{% if update_offer %}
+<div class="message-banner ready" role="status">
+  <div class="message-copy">
+    <p><strong>TraKoRi {{ update_offer.version }} is ready.</strong></p>
+    <a class="banner-link" href="{{ update_offer.url }}">Download it</a>
+  </div>
+</div>
+{% endif %}
+{% if license_banner %}
+<div class="message-banner {{ license_tone or 'warn' }}" role="status">
+  <div class="message-copy">
+    <p>{{ license_banner }}</p>
+    {% if license_tone == 'warn' %}<a class="banner-link" href="/settings/license">Choose a plan</a>{% endif %}
+  </div>
+</div>
+{% endif %}
+{% if update_offer or license_banner %}</div>{% endif %}
 {% block content %}{% endblock %}
 </main>
+{% if not signing_in and not guest %}
+  </div>
+</div>
+{% endif %}
 <script>
 (function () {
-  var toggle = document.querySelector(".menu-toggle");
-  var sidebar = document.querySelector(".sidebar");
-  var backdrop = document.querySelector(".nav-backdrop");
-  var closer = document.querySelector(".menu-close");
+  var toggle = document.getElementById("menuBtn");
+  var sidebar = document.getElementById("sidebar");
+  var scrim = document.getElementById("scrim");
   if (!toggle || !sidebar) return;
-  var narrow = window.matchMedia("(max-width: 860px)");
   function setOpen(open) {
-    var show = open && narrow.matches;
-    document.body.classList.toggle("nav-open", show);
-    toggle.setAttribute("aria-expanded", show ? "true" : "false");
-    if (narrow.matches) sidebar.setAttribute("aria-hidden", show ? "false" : "true");
-    else sidebar.removeAttribute("aria-hidden");
-    if (backdrop) backdrop.hidden = !show;
+    sidebar.classList.toggle("-translate-x-full", !open);
+    if (scrim) scrim.classList.toggle("hidden", !open);
+    toggle.setAttribute("aria-expanded", open ? "true" : "false");
   }
-  toggle.addEventListener("click", function () {
-    var open = !document.body.classList.contains("nav-open");
-    setOpen(open);
-    if (open && closer) closer.focus();
-  });
-  if (closer) closer.addEventListener("click", function () { setOpen(false); toggle.focus(); });
-  if (backdrop) backdrop.addEventListener("click", function () { setOpen(false); });
+  toggle.addEventListener("click", function () { setOpen(sidebar.classList.contains("-translate-x-full")); });
+  if (scrim) scrim.addEventListener("click", function () { setOpen(false); });
   sidebar.querySelectorAll("a").forEach(function (link) {
-    link.addEventListener("click", function () { setOpen(false); });
+    link.addEventListener("click", function () { if (window.innerWidth < 768) setOpen(false); });
   });
   document.addEventListener("keydown", function (event) {
     if (event.key === "Escape") setOpen(false);
   });
-  if (narrow.addEventListener) narrow.addEventListener("change", function () { setOpen(false); });
-  setOpen(false);
+})();
+(function () {
+  var search = document.getElementById("search");
+  if (!search) return;
+  search.addEventListener("keydown", function (event) {
+    if (event.key !== "Enter") return;
+    var query = search.value.trim();
+    if (!query) return;
+    window.location.href = "/copiers?q=" + encodeURIComponent(query);
+  });
+  var local = document.getElementById("copier-filter") || document.getElementById("copier-search");
+  if (local) {
+    search.addEventListener("input", function () {
+      local.value = search.value;
+      local.dispatchEvent(new Event("input"));
+    });
+  }
+})();
+(function () {
+  if (!document.querySelector("[data-copier-status]")) return;
+  function paint(row) {
+    if (!row || !row.status) return;
+    document.querySelectorAll('[data-copier-status="' + row.id + '"]').forEach(function (pill) {
+      var short = /^(online|offline|sleeping|error|provisioned|printing|ready|discovered|warming up)$/i.test(row.status);
+      if (pill.hasAttribute("data-copier-note")) {
+        pill.textContent = short ? "" : row.status;
+        return;
+      }
+      if (pill.classList.contains("sr-only")) {
+        pill.textContent = row.status;
+        return;
+      }
+      if (pill.classList.contains("status-badge")) {
+        pill.textContent = short ? row.status : "Error";
+        var online = ["online", "ready", "sleeping", "printing", "warming"].indexOf((row.tone || "").toLowerCase()) >= 0;
+        pill.className = "status-badge inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold tracking-wide " + (online ? "bg-good-bg text-good" : "border border-warn text-warn");
+      } else {
+        pill.textContent = row.status;
+        pill.className = "pill " + (row.tone || "");
+      }
+    });
+  }
+  function refresh() {
+    fetch("/api/copiers/status", { headers: { "Accept": "application/json" } })
+      .then(function (response) { return response.ok ? response.json() : null; })
+      .then(function (body) {
+        if (!body || !body.copiers) return;
+        body.copiers.forEach(paint);
+        var pill = document.querySelector("[data-attention-pill]");
+        if (pill && typeof body.attention === "number") {
+          var count = body.attention;
+          pill.className = "inline-flex items-center gap-1.5 rounded-full " + (count ? "bg-warn-bg text-warn" : "bg-good-bg text-good") + " px-2.5 py-1 text-xs font-semibold";
+          pill.innerHTML = '<span class="w-1.5 h-1.5 rounded-full ' + (count ? "bg-warn" : "bg-good") + '"></span>' + (count ? count + " need" + (count === 1 ? "s" : "") + " attention" : "All working");
+        }
+        document.dispatchEvent(new CustomEvent("trakori-copier-status", { detail: body }));
+      })
+      .catch(function () {});
+  }
+  refresh();
+  window.setInterval(refresh, 8000);
 })();
 </script>
 </body>

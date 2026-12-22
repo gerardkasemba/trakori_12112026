@@ -18,19 +18,30 @@ _OIDS: list[tuple[str, str]] = [
     ("uptime", "1.3.6.1.2.1.1.3.0"),
     ("sys_descr", "1.3.6.1.2.1.1.1.0"),
     ("error_state", "1.3.6.1.2.1.25.3.5.1.2.1"),
+    ("console", "1.3.6.1.2.1.43.16.5.1.2.1.1"),
+    # Kyocera system firmware. Other brands leave this empty.
+    ("firmware_private", "1.3.6.1.4.1.1347.43.5.4.1.5.1.1"),
 ]
 for _i in range(1, 5):
     _OIDS.append((f"life.{_i}", f"1.3.6.1.2.1.43.10.2.1.4.1.{_i}"))
-for _i in range(1, 7):
+    # prtMarkerColorantValue is the toner color, not the name of a page counter.
+    _OIDS.append((f"colorant.{_i}", f"1.3.6.1.2.1.43.12.1.1.4.1.{_i}"))
+for _i in range(1, 9):
     _OIDS.append((f"alert_sev.{_i}", f"1.3.6.1.2.1.43.18.1.1.2.1.{_i}"))
     _OIDS.append((f"alert_code.{_i}", f"1.3.6.1.2.1.43.18.1.1.7.1.{_i}"))
     _OIDS.append((f"alert_text.{_i}", f"1.3.6.1.2.1.43.18.1.1.8.1.{_i}"))
-    _OIDS.append((f"cover_name.{_i}", f"1.3.6.1.2.1.43.6.1.1.2.1.{_i}"))
-    _OIDS.append((f"cover_status.{_i}", f"1.3.6.1.2.1.43.6.1.1.3.1.{_i}"))
     _OIDS.append((f"in_name.{_i}", f"1.3.6.1.2.1.43.8.2.1.13.1.{_i}"))
+    _OIDS.append((f"in_desc.{_i}", f"1.3.6.1.2.1.43.8.2.1.18.1.{_i}"))
     _OIDS.append((f"in_status.{_i}", f"1.3.6.1.2.1.43.8.2.1.11.1.{_i}"))
     _OIDS.append((f"in_max.{_i}", f"1.3.6.1.2.1.43.8.2.1.9.1.{_i}"))
     _OIDS.append((f"in_level.{_i}", f"1.3.6.1.2.1.43.8.2.1.10.1.{_i}"))
+    _OIDS.append((f"supply_name.{_i}", f"1.3.6.1.2.1.43.11.1.1.6.1.{_i}"))
+    _OIDS.append((f"supply_max.{_i}", f"1.3.6.1.2.1.43.11.1.1.8.1.{_i}"))
+    _OIDS.append((f"supply_level.{_i}", f"1.3.6.1.2.1.43.11.1.1.9.1.{_i}"))
+for _i in range(1, 11):
+    _OIDS.append((f"cover_name.{_i}", f"1.3.6.1.2.1.43.6.1.1.2.1.{_i}"))
+    _OIDS.append((f"cover_status.{_i}", f"1.3.6.1.2.1.43.6.1.1.3.1.{_i}"))
+for _i in range(1, 7):
     _OIDS.append((f"out_name.{_i}", f"1.3.6.1.2.1.43.9.2.1.7.1.{_i}"))
     _OIDS.append((f"out_status.{_i}", f"1.3.6.1.2.1.43.9.2.1.6.1.{_i}"))
 for _i in range(1, 3):
@@ -80,6 +91,8 @@ def empty() -> dict[str, Any]:
         "ports": {},
         "tls": "",
         "sensors": [],
+        "supply_rows": [],
+        "panel": "",
     }
 
 
@@ -116,15 +129,66 @@ def _pages(value: Any) -> int | None:
     return None
 
 
+_BLACK_LABELS = {"black", "bk", "k", "mono", "monochrome"}
+_COLOR_LABELS = {"color", "colour", "full color", "color pages"}
+
+
+def _colorant_name(value: Any) -> str:
+    text = " ".join(str(value or "").split())
+    if not text or text.lower() in {"none", "null", "unknown"}:
+        return ""
+    return text[:60]
+
+
 def meters_from(raw: dict[str, Any]) -> list[dict[str, Any]]:
+    """Life counters. One counter is the total, even when the copier names a toner beside it.
+
+    A second counter is Black or Color only when the copier names it that way.
+    Toner colors such as cyan are not page counters. Billing uses split_pages on these labels.
+    """
     counts = [(index, _pages(raw.get(f"life.{index}"))) for index in range(1, 5)]
     present = [(index, count) for index, count in counts if count is not None]
     if not present:
         return []
-    rows = [{"label": "Total", "pages": present[0][1]}]
-    for index, count in present[1:]:
-        rows.append({"label": f"Counter {index}", "pages": count})
+    rows = []
+    for index, count in present:
+        name = _colorant_name(raw.get(f"colorant.{index}"))
+        kind = name.lower()
+        if len(present) > 1 and kind in _BLACK_LABELS | _COLOR_LABELS:
+            label = name[:1].upper() + name[1:]
+        elif index == present[0][0]:
+            label = "Total"
+        else:
+            label = f"Counter {index}"
+        rows.append({"label": label, "pages": count})
     return rows
+
+
+def split_pages(meters: list[dict[str, Any]]) -> tuple[int | None, int | None]:
+    """Black and color page counts when the labels say which is which.
+
+    A total plus a named black or color counter fills in the other as the difference.
+    Unnamed extra counters stay out of billing, because vendors disagree on what they mean.
+    """
+    total = None
+    black = None
+    color = None
+    for meter in meters:
+        label = str(meter.get("label") or "").strip().lower()
+        pages = meter.get("pages")
+        if isinstance(pages, bool) or not isinstance(pages, int) or pages < 0:
+            continue
+        if label == "total":
+            total = pages
+        elif label in _BLACK_LABELS:
+            black = pages if black is None else black + pages
+        elif label in _COLOR_LABELS:
+            color = pages if color is None else color + pages
+    if black is not None and color is None and total is not None and total >= black:
+        color = total - black
+    elif color is not None and black is None and total is not None and total >= color:
+        black = total - color
+    return black, color
 
 
 def alerts_from(raw: dict[str, Any]) -> list[dict[str, str]]:
@@ -134,7 +198,7 @@ def alerts_from(raw: dict[str, Any]) -> list[dict[str, str]]:
         if label not in seen:
             seen.add(label)
             rows.append({"severity": "warning", "text": label})
-    for index in range(1, 7):
+    for index in range(1, 9):
         text = " ".join(str(raw.get(f"alert_text.{index}") or "").split())
         if not text or text.lower() in {"", "none", "null"}:
             continue
@@ -151,7 +215,7 @@ def alerts_from(raw: dict[str, Any]) -> list[dict[str, str]]:
 
 def codes_from(raw: dict[str, Any], panel: str = "") -> list[str]:
     blob = " ".join(
-        [panel] + [str(raw.get(f"alert_text.{index}") or "") for index in range(1, 7)]
+        [panel] + [str(raw.get(f"alert_text.{index}") or "") for index in range(1, 9)]
     )
     found = []
     for match in _CODE.findall(blob):
@@ -161,14 +225,23 @@ def codes_from(raw: dict[str, Any], panel: str = "") -> list[str]:
     return found
 
 
+def _tray_name(raw: dict[str, Any], index: int) -> str:
+    for key in (f"in_name.{index}", f"in_desc.{index}"):
+        name = raw.get(key)
+        if isinstance(name, str) and name.strip():
+            return name.strip()
+    return ""
+
+
 def paper_from(raw: dict[str, Any]) -> list[dict[str, Any]]:
     rows = []
-    for index in range(1, 7):
-        name = raw.get(f"in_name.{index}")
-        if not isinstance(name, str) or not name.strip():
-            continue
+    for index in range(1, 9):
+        name = _tray_name(raw, index)
         level = raw.get(f"in_level.{index}")
         capacity = raw.get(f"in_max.{index}")
+        if not name and not isinstance(level, int) and not isinstance(capacity, int):
+            continue
+        name = name or f"Tray {index}"
         cap = capacity if isinstance(capacity, int) and capacity > 1 else None
         if not isinstance(level, int):
             label = "Not reported"
@@ -179,10 +252,10 @@ def paper_from(raw: dict[str, Any]) -> list[dict[str, Any]]:
             label, percent = "Some paper", None
         elif cap:
             percent = max(0, min(100, int(round(100 * level / cap))))
-            label = f"{level} of {cap}"
+            label = f"{level:,} of {cap:,}"
         else:
-            label, percent = f"{level}", None
-        rows.append({"name": name.strip(), "label": label, "percent": percent})
+            label, percent = f"{level:,}", None
+        rows.append({"name": name, "label": label, "percent": percent})
     return rows
 
 
@@ -242,15 +315,24 @@ def _sensor(kind: str, name: str, status: Any, cover: bool = False) -> dict[str,
 
 def sensors_from(raw: dict[str, Any]) -> list[dict[str, str]]:
     rows: list[dict[str, str]] = []
-    for index in range(1, 7):
+    for index in range(1, 11):
         row = _sensor("Cover", _label(raw.get(f"cover_name.{index}"), f"Cover {index}"), raw.get(f"cover_status.{index}"), cover=True)
-        if row:
+        if row and isinstance(raw.get(f"cover_name.{index}"), str):
             rows.append(row)
-        row = _sensor("Tray", _label(raw.get(f"in_name.{index}"), f"Tray {index}"), raw.get(f"in_status.{index}"))
-        if row:
-            rows.append(row)
+    for index in range(1, 9):
+        level = raw.get(f"in_level.{index}")
+        row = _sensor("Tray", _label(_tray_name(raw, index), f"Tray {index}"), raw.get(f"in_status.{index}"))
+        if not row:
+            continue
+        if level == 0:
+            row["group"] = "attention"
+            row["detail"] = "Empty"
+        elif isinstance(level, int) and level > 0 and row["group"] == "ok":
+            row["detail"] = f"{level:,} sheets"
+        rows.append(row)
+    for index in range(1, 7):
         row = _sensor("Output", _label(raw.get(f"out_name.{index}"), f"Output {index}"), raw.get(f"out_status.{index}"))
-        if row:
+        if row and isinstance(raw.get(f"out_name.{index}"), str):
             rows.append(row)
     for index in range(1, 3):
         row = _sensor("Print engine", "Print engine" if index == 1 else f"Print engine {index}", raw.get(f"marker_status.{index}"))
@@ -258,15 +340,20 @@ def sensors_from(raw: dict[str, Any]) -> list[dict[str, str]]:
             rows.append(row)
     for index in range(1, 5):
         row = _sensor("Paper path", _label(raw.get(f"path_name.{index}"), f"Paper path {index}"), raw.get(f"path_status.{index}"))
-        if row:
+        if row and isinstance(raw.get(f"path_name.{index}"), str):
             rows.append(row)
     return rows
 
 
-def firmware_from(text: str) -> str:
+def firmware_from(text: str, private: str = "") -> str:
     line = " ".join(str(text or "").split())
     match = re.search(r"\b[vV]?\d+\.\d+(?:\.\d+){0,3}\b", line)
-    return match.group(0) if match else ""
+    if match:
+        return match.group(0)
+    token = " ".join(str(private or "").split())
+    if token and re.search(r"\d+\.\d+", token) and len(token) <= 40:
+        return token
+    return ""
 
 
 def uptime_from(ticks: Any, previous_ticks: Any, restarts: int) -> dict[str, Any]:
@@ -315,24 +402,40 @@ def forecast(samples: list[dict[str, Any]], current: dict[str, int | None], now:
 
 
 def security_lines(community: str, factory_open: bool, ports: dict[str, bool], tls: str, snmp_open: bool = False) -> list[str]:
+    """One plain line per check, including the checks that look fine."""
     lines = []
     if factory_open:
-        lines.append("The factory admin password still signs in.")
+        lines.append("Admin password: the factory password still signs in.")
+    else:
+        lines.append("Admin password: not confirmed from this PC.")
     if snmp_open and str(community or "public").strip().lower() in {"", "public"}:
         lines.append("SNMP still answers to public.")
-    if ports.get("http") and not ports.get("https"):
+    elif snmp_open:
+        lines.append("SNMP: answers only to a private name.")
+    else:
+        lines.append("SNMP: did not answer.")
+    if ports.get("https"):
+        lines.append("Web page: HTTPS is open.")
+    elif ports.get("http"):
         lines.append("The web page is only on HTTP.")
+    else:
+        lines.append("Web page: did not answer.")
     if tls == "old":
-        lines.append("The web page allows old TLS.")
+        lines.append("TLS: the web page still allows TLS 1.0 or 1.1.")
+    elif tls == "ok":
+        lines.append("TLS: only current versions answered.")
+    elif ports.get("https"):
+        lines.append("TLS: could not tell which versions are allowed.")
     if ports.get("telnet"):
         lines.append("Telnet is open.")
+    else:
+        lines.append("Telnet: closed.")
     if ports.get("ftp"):
         lines.append("FTP is open.")
-    if not lines:
-        if snmp_open or any(ports.values()):
-            lines.append("No problem found in this check.")
-        else:
-            lines.append("The copier did not answer this check.")
+    else:
+        lines.append("FTP: closed.")
+    if not snmp_open and not any(ports.values()) and not factory_open:
+        return ["The copier did not answer this check."]
     return lines
 
 
@@ -350,7 +453,17 @@ def scan_view(logs: list[dict[str, Any]], mail: list[dict[str, Any]], now: float
         age = max(now - _stamp(row.get("created_at"), now) for row in waiting)
         hours = int(age // 3600)
         oldest = f"{hours}h" if hours else "under an hour"
-    return {"today": recent, "failed": len(failed), "oldest": oldest}
+    arrived = []
+    for row in logs[:8]:
+        who = " ".join(str(row.get("recipient_name") or "").split())
+        if not who:
+            continue
+        arrived.append({
+            "who": who,
+            "how": str(row.get("delivery_method") or ""),
+            "status": str(row.get("status") or ""),
+        })
+    return {"today": recent, "failed": len(failed), "oldest": oldest, "recent": arrived}
 
 
 def _stamp(value: Any, now: float) -> float:
@@ -374,20 +487,89 @@ def remember_history(previous: list[dict[str, Any]], alerts: list[dict[str, str]
     return history[-40:]
 
 
+def _supply_look(key: str) -> tuple[str, str, str]:
+    from .fingerprint import _SUPPLY_LOOK
+
+    if key in _SUPPLY_LOOK:
+        label, color = _SUPPLY_LOOK[key]
+        group = "toner" if key in {"black_toner", "cyan_toner", "magenta_toner", "yellow_toner"} else "unit"
+        return label, color, group
+    words = key.replace("_", " ").split()
+    return " ".join(word.capitalize() for word in words), "#556B2F", "unit"
+
+
+def supply_rows_from(raw: dict[str, Any]) -> list[dict[str, Any]]:
+    """Toner and waste from the supply table. A level of -3 means some is left, not empty."""
+    from .fingerprint import _toner_key
+
+    order = ["black_toner", "cyan_toner", "magenta_toner", "yellow_toner"]
+    found: list[dict[str, Any]] = []
+    for index in range(1, 9):
+        name = raw.get(f"supply_name.{index}")
+        if not isinstance(name, str) or not name.strip():
+            continue
+        level = raw.get(f"supply_level.{index}")
+        capacity = raw.get(f"supply_max.{index}")
+        percent = None
+        note = ""
+        if isinstance(level, int) and isinstance(capacity, int) and capacity > 0 and 0 <= level <= capacity:
+            percent = max(0, min(100, int(round(100 * level / capacity))))
+        elif level == -3:
+            note = "Some left"
+        elif isinstance(level, int) and level == 0:
+            percent = 0
+        elif isinstance(level, int) and 0 < level <= 100 and not (isinstance(capacity, int) and capacity > 100):
+            percent = level
+        key = _toner_key(name.strip()) or f"supply_{index}"
+        label, color, group = _supply_look(key)
+        found.append({
+            "key": key,
+            "label": label,
+            "color": color,
+            "group": group,
+            "percent": percent,
+            "note": note,
+            "state": "empty" if percent == 0 else ("low" if isinstance(percent, int) and percent <= 10 else ""),
+        })
+    ranked = [row for key in order for row in found if row["key"] == key]
+    ranked += [row for row in found if row["key"] not in order]
+    return ranked
+
+
+def _panel_text(raw: dict[str, Any]) -> str:
+    text = " ".join(str(raw.get("console") or "").split()).strip()
+    return text[:-1] if text.endswith(".") else text
+
+
 def build(raw: dict[str, Any], previous: dict[str, Any] | None, now: float, panel: str = "") -> dict[str, Any]:
     prior = previous or empty()
     uptime = uptime_from(raw.get("uptime"), prior.get("ticks"), int(prior.get("restarts") or 0))
+    paper = paper_from(raw)
     alerts = alerts_from(raw)
+    known = {row["text"] for row in alerts}
+    for tray in paper:
+        if tray.get("label") != "Empty":
+            continue
+        text = f"{tray['name']} is empty."
+        if text not in known:
+            known.add(text)
+            alerts.append({"severity": "warning", "text": text})
+    shown = _panel_text(raw)
+    if shown and shown.lower() not in {"ready", "online", "idle"}:
+        if shown not in known:
+            alerts.append({"severity": "warning", "text": shown})
     view = empty()
     view.update({
         "read_at": now,
         "meters": meters_from(raw),
         "alerts": alerts,
         "history": remember_history(list(prior.get("history") or []), alerts, now),
-        "paper": paper_from(raw),
+        "paper": paper,
         "sensors": sensors_from(raw),
+        "supply_rows": supply_rows_from(raw),
+        "panel": shown,
         "codes": codes_from(raw, panel),
-        "firmware": firmware_from(str(raw.get("sys_descr") or "")),
+        "firmware": firmware_from(str(raw.get("sys_descr") or ""), str(raw.get("firmware_private") or "")),
         "uptime": uptime["uptime"],
         "restarts": uptime["restarts"],
         "restarted": uptime["restarted"],
@@ -437,20 +619,71 @@ def check_ports(ip: str) -> tuple[dict[str, bool], str]:
     return ports, tls
 
 
+# Column walks. A fixed index misses rows this copier actually has, and a big GET drops some of them.
+_COLUMNS = (
+    ("life", "1.3.6.1.2.1.43.10.2.1.4.1"),
+    ("colorant", "1.3.6.1.2.1.43.12.1.1.4.1"),
+    ("supply_name", "1.3.6.1.2.1.43.11.1.1.6.1"),
+    ("supply_max", "1.3.6.1.2.1.43.11.1.1.8.1"),
+    ("supply_level", "1.3.6.1.2.1.43.11.1.1.9.1"),
+    ("in_name", "1.3.6.1.2.1.43.8.2.1.13.1"),
+    ("in_desc", "1.3.6.1.2.1.43.8.2.1.18.1"),
+    ("in_status", "1.3.6.1.2.1.43.8.2.1.11.1"),
+    ("in_max", "1.3.6.1.2.1.43.8.2.1.9.1"),
+    ("in_level", "1.3.6.1.2.1.43.8.2.1.10.1"),
+    ("cover_name", "1.3.6.1.2.1.43.6.1.1.2.1"),
+    ("cover_status", "1.3.6.1.2.1.43.6.1.1.3.1"),
+    ("out_name", "1.3.6.1.2.1.43.9.2.1.7.1"),
+    ("out_status", "1.3.6.1.2.1.43.9.2.1.6.1"),
+    ("alert_text", "1.3.6.1.2.1.43.18.1.1.8.1"),
+    ("alert_sev", "1.3.6.1.2.1.43.18.1.1.2.1"),
+    ("path_name", "1.3.6.1.2.1.43.13.4.1.10.1"),
+    ("path_status", "1.3.6.1.2.1.43.13.4.1.11.1"),
+    ("marker_status", "1.3.6.1.2.1.43.10.2.1.15.1"),
+)
+
+
+def _column_index(root: str, oid: str) -> int | None:
+    if not oid.startswith(root + "."):
+        return None
+    parts = oid[len(root) + 1:].split(".")
+    if len(parts) == 1 and parts[0].isdigit():
+        return int(parts[0])
+    if len(parts) == 2 and parts[0] == "1" and parts[1].isdigit():
+        return int(parts[1])
+    return None
+
+
 def read_snmp(ip: str, community: str) -> dict[str, Any]:
+    """Scalars in one get, then each table by walking only the rows that exist."""
     from printhub import snmp
 
-    by_oid = {oid: name for name, oid in _OIDS}
     found: dict[str, Any] = {}
-    oids = list(by_oid)
-    for start in range(0, len(oids), 12):
+    scalars = [
+        ("uptime", "1.3.6.1.2.1.1.3.0"),
+        ("sys_descr", "1.3.6.1.2.1.1.1.0"),
+        ("error_state", "1.3.6.1.2.1.25.3.5.1.2.1"),
+        ("console", "1.3.6.1.2.1.43.16.5.1.2.1.1"),
+        ("firmware_private", "1.3.6.1.4.1.1347.43.5.4.1.5.1.1"),
+    ]
+    try:
+        raw = snmp.get(ip, [oid for _name, oid in scalars], community=community or "public", timeout=1.5, retries=0)
+    except (OSError, TimeoutError, ValueError, IndexError):
+        raw = {}
+    by_oid = {oid: name for name, oid in scalars}
+    for oid, value in raw.items():
+        if oid in by_oid and value not in (None, ""):
+            found[by_oid[oid]] = value
+    for name, root in _COLUMNS:
         try:
-            raw = snmp.get(ip, oids[start:start + 12], community=community or "public", timeout=0.8, retries=0)
+            rows = snmp.walk(ip, root, community=community or "public", limit=12, timeout=1.0)
         except (OSError, TimeoutError, ValueError, IndexError):
             continue
-        for oid, value in raw.items():
-            if oid in by_oid and value not in (None, ""):
-                found[by_oid[oid]] = value
+        for oid, value in rows:
+            index = _column_index(root, oid)
+            if index is None or not 1 <= index <= 16 or value in (None, ""):
+                continue
+            found[f"{name}.{index}"] = value
     return found
 
 
@@ -481,7 +714,8 @@ def for_page(db: Any, printer: dict[str, Any], fresh: bool = True) -> dict[str, 
 
     view = stored(printer)
     now = time.time()
-    if fresh and not simulate() and now - float(view.get("read_at") or 0) > _STALE:
+    stale = now - float(view.get("read_at") or 0) > _STALE or "supply_rows" not in view
+    if fresh and not simulate() and stale:
         try:
             view = refresh(db, printer)
         except (OSError, TimeoutError, ValueError):
@@ -490,9 +724,19 @@ def for_page(db: Any, printer: dict[str, Any], fresh: bool = True) -> dict[str, 
     mail = db.scan_mail_for(pid) if pid else []
     logs = db.scan_logs_for(pid) if pid else []
     samples = db.toner_samples(pid) if pid else []
-    supplies = printer.get("supplies") if isinstance(printer.get("supplies"), dict) else {}
+    supplies = dict(printer.get("supplies") if isinstance(printer.get("supplies"), dict) else {})
+    for row in view.get("supply_rows") or []:
+        key = str(row.get("key") or "")
+        if not key or key.startswith("supply_"):
+            continue
+        if isinstance(row.get("percent"), int):
+            supplies[key] = int(row["percent"])
+        elif row.get("note") == "Some left":
+            supplies.pop(key, None)
     view = dict(view)
     view.setdefault("sensors", [])
+    view.setdefault("supply_rows", [])
+    view.setdefault("panel", "")
     view["scans"] = scan_view(logs, mail, now)
     from . import predict
     spec = db.model_spec(str(printer.get("brand") or ""), str(printer.get("model") or "")) if pid else {}
@@ -538,6 +782,14 @@ def refresh(db: Any, printer: dict[str, Any]) -> dict[str, Any]:
     db.save_monitor(str(printer["id"]), view)
     supplies = printer.get("supplies") if isinstance(printer.get("supplies"), dict) else {}
     payload = {key: int(value) for key, value in supplies.items() if isinstance(value, int)}
+    for row in view.get("supply_rows") or []:
+        key = str(row.get("key") or "")
+        if not key or key.startswith("supply_"):
+            continue
+        if isinstance(row.get("percent"), int):
+            payload[key] = int(row["percent"])
+        elif row.get("note") == "Some left":
+            payload.pop(key, None)
     meters = view.get("meters") or []
     if meters and meters[0].get("label") == "Total" and isinstance(meters[0].get("pages"), int):
         payload["_pages"] = int(meters[0]["pages"])

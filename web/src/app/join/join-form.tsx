@@ -114,9 +114,6 @@ export function JoinForm() {
 
       <div className="flex flex-wrap items-center gap-4">
         <SubmitButton pending="Creating your account…">Apply as a dealer</SubmitButton>
-        <Link href="/login" className="text-sm underline underline-offset-4">
-          Already a dealer? Sign in
-        </Link>
       </div>
     </form>
   );

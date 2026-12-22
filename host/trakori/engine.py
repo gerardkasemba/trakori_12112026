@@ -12,7 +12,7 @@ from typing import Any
 
 from printhub.netinfo import local_ip
 
-from . import announce, config, devmode, discover, driverstore, fingerprint, spooler, winnet
+from . import announce, config, devmode, discover, driverstore, fingerprint, officepeer, spooler, winnet
 from .power import WakeLock
 from .db import DB
 from .ipp_gateway import Gateway
@@ -56,7 +56,11 @@ def _needs_admin(exc: BaseException) -> bool:
 
 _DONE_WORDS = {"printed", "canceled", "cancelled", "aborted", "deleted", "completed"}
 _ipp_paths: dict[str, tuple[float, str]] = {}
+_ipp_miss: dict[str, float] = {}
+_device_jobs: dict[str, tuple[float, str, dict[str, Any]]] = {}
 _ipp_lock = threading.Lock()
+_DEVICE_JOB_TTL = 24
+_IPP_MISS_TTL = 30
 _MISSED = "The copier did not answer. Jobs still on this PC are shown here."
 
 
@@ -167,53 +171,193 @@ def _port_open(ip: str, timeout: float = 0.6) -> bool:
         return False
 
 
+def _reason_sentence(reason: str) -> str:
+    base = str(reason or "")
+    for suffix in ("-error", "-warning", "-report"):
+        if base.endswith(suffix):
+            base = base[: -len(suffix)]
+    known = {
+        "media-empty": "Out of paper",
+        "media-needed": "Paper needed",
+        "media-jam": "Paper jam",
+        "toner-empty": "Out of toner",
+        "toner-low": "Toner low",
+        "marker-supply-empty": "Supply empty",
+        "marker-supply-low": "Supply low",
+        "door-open": "Door open",
+        "cover-open": "Cover open",
+        "input-tray-missing": "Paper tray missing",
+        "output-area-full": "Output tray full",
+        "offline": "The copier reports it is offline",
+        "paused": "The copier is paused",
+        "marker-waste-full": "Waste toner full",
+    }
+    if not base or base == "none":
+        return ""
+    return known.get(base, base.replace("-", " ").capitalize())
+
+
+def _ipp_machine(attrs: dict[str, Any]) -> dict[str, Any]:
+    from printhub.ipp import page_count, state_summary, supplies
+    summary = state_summary(attrs)
+    words = {"idle": "Ready", "processing": "Printing", "stopped": "Stopped"}
+    reasons = []
+    for reason in summary.get("reasons") or []:
+        text = _reason_sentence(str(reason))
+        if text and text not in reasons:
+            reasons.append(text)
+    levels = []
+    for item in supplies(attrs):
+        if item.get("level") is None:
+            continue
+        levels.append({"name": str(item.get("name") or "Supply"), "level": int(item["level"])})
+    return {
+        "state": words.get(str(summary.get("state") or ""), ""),
+        "message": str(summary.get("message") or "").strip(),
+        "reasons": reasons[:6],
+        "pages": page_count(attrs),
+        "supplies": levels[:8],
+    }
+
+
+def _queue_machine(printer: dict[str, Any], live: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Meters, toner, paper, and alerts already read from the copier, plus a live IPP status."""
+    from .fingerprint import present_supplies
+    from .monitor import stored
+    view = stored(printer)
+    rows = present_supplies(printer.get("supplies") if isinstance(printer.get("supplies"), dict) else {})
+    alerts = [str(item.get("text") or "") for item in (view.get("alerts") or []) if str(item.get("text") or "").strip()]
+    paper = []
+    for tray in view.get("paper") or []:
+        name = str(tray.get("name") or "").strip() or "Tray"
+        label = str(tray.get("label") or "").strip()
+        if label or name:
+            paper.append({"name": name, "label": label})
+    meters = [
+        {"label": str(row.get("label") or "Counter"), "pages": int(row["pages"])}
+        for row in (view.get("meters") or [])
+        if isinstance(row.get("pages"), int)
+    ]
+    state = ""
+    message = ""
+    if isinstance(live, dict):
+        state = str(live.get("state") or "")
+        message = str(live.get("message") or "")
+        for reason in live.get("reasons") or []:
+            text = str(reason)
+            if text and text not in alerts:
+                alerts.append(text)
+        if not rows and live.get("supplies"):
+            rows = [
+                {
+                    "label": str(item.get("name") or "Supply"),
+                    "percent": int(item["level"]),
+                    "state": "empty" if int(item["level"]) == 0 else ("low" if int(item["level"]) <= 10 else ""),
+                    "group": "toner",
+                }
+                for item in live.get("supplies") or []
+                if isinstance(item.get("level"), int)
+            ]
+        if not meters and isinstance(live.get("pages"), int):
+            meters = [{"label": "Total", "pages": int(live["pages"])}]
+    shown = bool(alerts or meters or paper or rows or state or message)
+    return {
+        "shown": shown,
+        "alerts": alerts[:6],
+        "meters": meters[:4],
+        "paper": paper[:6],
+        "supplies": rows[:8],
+        "state": state,
+        "message": message,
+    }
+
+
 def _copier_job_lists(ip: str) -> dict[str, Any]:
-    """Ongoing and finished jobs from one copier. A closed port returns immediately."""
+    """Ongoing and finished jobs from one copier, and the status it reports over IPP."""
     from printhub import ipp
-    empty = {"ongoing": [], "history": [], "note": _MISSED}
-    if not ip or not _port_open(ip):
-        return empty
+    missed = {
+        "ongoing": [], "history": [], "machine": None,
+        "note": "The copier did not share its status or its job list. Jobs still on this PC are shown here.",
+    }
+    if not ip:
+        return {"ongoing": [], "history": [], "note": _MISSED, "machine": None}
     now = time.monotonic()
-    paths: list[str] = []
     with _ipp_lock:
+        missed_at = _ipp_miss.get(ip)
         cached = _ipp_paths.get(ip)
+    if missed_at and now - missed_at < _IPP_MISS_TTL and not (cached and now - cached[0] < 600):
+        return missed
+    paths: list[str] = []
     if cached and now - cached[0] < 600:
         paths.append(cached[1])
-    for path in ("ipp/print", "ipp", "ipp/printer"):
+    for path in ("ipp/print", "ipp", "printer", "ipp/printer", "ipp/lp", ""):
         if path not in paths:
             paths.append(path)
-    for path in paths:
+    # Port 631 is tried first. Some copiers answer there with a redirect to HTTPS on 443.
+    endpoints: list[tuple[int, bool, str]] = [(631, False, path) for path in paths]
+    endpoints.append((443, True, "ipp/print"))
+    for port, tls, path in endpoints:
         try:
-            active = ipp.list_jobs(ip, path=path, timeout=2.0)
-            done = ipp.list_jobs(ip, path=path, which="completed", limit=40, timeout=2.0)
+            attrs = ipp.get_printer_attributes(ip, port=port, path=path, tls=tls, timeout=2.5)
         except (OSError, ipp.IPPError):
             continue
+        machine = _ipp_machine(attrs)
+        try:
+            active = ipp.list_jobs(ip, port=port, path=path, tls=tls, timeout=2.5)
+            done = ipp.list_jobs(ip, port=port, path=path, tls=tls, which="completed", limit=40, timeout=2.5)
+        except (OSError, ipp.IPPError):
+            return {
+                "ongoing": [], "history": [], "machine": machine,
+                "note": "The copier reported its status. It did not share its job list. Jobs still on this PC are shown here.",
+            }
         with _ipp_lock:
             _ipp_paths[ip] = (time.monotonic(), path)
+            _ipp_miss.pop(ip, None)
         try:
-            actions = ipp.printer_job_actions(ip, path, timeout=2.0)
+            actions = ipp.printer_job_actions(ip, path, port=port, tls=tls, timeout=2.0)
         except (OSError, ipp.IPPError):
             actions = dict(_NO_ACTIONS)
-        return {"ongoing": active, "history": done, "note": "", "actions": actions}
-    return {"ongoing": [], "history": [], "note": "The copier did not share its job list. Jobs still on this PC are shown here."}
+        return {"ongoing": active, "history": done, "note": "", "actions": actions, "machine": machine}
+    with _ipp_lock:
+        _ipp_miss[ip] = time.monotonic()
+    return missed
 
 
 def _read_devices(printers: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """Copier job lists. A reading from the last few seconds is reused."""
     if not printers:
         return {}
     from concurrent.futures import ThreadPoolExecutor
+    now = time.monotonic()
     found: dict[str, dict[str, Any]] = {}
-    with ThreadPoolExecutor(max_workers=min(4, len(printers))) as pool:
+    need: list[dict[str, Any]] = []
+    for printer in printers:
+        pid = str(printer["id"])
+        ip = str(printer.get("ip_address") or "")
+        with _ipp_lock:
+            cached = _device_jobs.get(pid)
+        if cached and cached[1] == ip and now - cached[0] < _DEVICE_JOB_TTL:
+            found[pid] = cached[2]
+        else:
+            need.append(printer)
+    if not need:
+        return found
+    with ThreadPoolExecutor(max_workers=min(8, len(need))) as pool:
         futures = {
-            pool.submit(_copier_job_lists, str(printer.get("ip_address") or "")): str(printer["id"])
-            for printer in printers
+            pool.submit(_copier_job_lists, str(printer.get("ip_address") or "")): printer
+            for printer in need
         }
-        for future, pid in futures.items():
+        for future, printer in futures.items():
+            pid = str(printer["id"])
+            ip = str(printer.get("ip_address") or "")
             try:
-                found[pid] = future.result()
+                reading = future.result()
             except Exception:
                 log.exception("Could not read jobs from a copier")
-                found[pid] = {"ongoing": [], "history": [], "note": _MISSED}
+                reading = {"ongoing": [], "history": [], "note": _MISSED, "machine": None}
+            found[pid] = reading
+            with _ipp_lock:
+                _device_jobs[pid] = (time.monotonic(), ip, reading)
     return found
 
 
@@ -224,12 +368,22 @@ class Engine:
         self.jobs: dict[str, dict[str, Any]] = {}
         self.ip = local_ip() or "127.0.0.1"
         self.advertiser = announce.Advertiser(self.ip)
+        self.presence = officepeer.Presence()
         self.gateway = Gateway(config.data_dir() / "spool" / "temp", self._by_share)
         self._heal_stop = threading.Event()
+        self._heal_started = False
+        self._office_up = False
+        self._office_hold = False
+        self._office_other = ""
         self._slp_miss: set[str] = set()
         self._device_state: dict[str, str] = {}
         self._presence_lock = threading.Lock()
         self.wake = WakeLock()
+
+    @property
+    def office_other(self) -> str:
+        """Another PC on this network that is already the office host."""
+        return self._office_other
 
     def start(self) -> None:
         if not config.simulate() and config.is_windows():
@@ -238,18 +392,116 @@ class Engine:
                 hostacl.ensure()
             except Exception:
                 log.exception("Could not check the data folder permissions")
-        if not config.simulate():
-            self.wake.acquire()
-        if config.heal_enabled():
-            threading.Thread(target=self._heal_loop, daemon=True).start()
-        if not config.simulate():
-            try:
-                self.note_presence()
-            except Exception:
-                log.exception("Could not check which copiers are on this network")
-        if not config.simulate():
-            threading.Thread(target=self._bring_up, daemon=True).start()
+        if config.simulate():
+            if config.heal_enabled():
+                self._start_heal()
+            self.db.log("TraKoRi host started")
+            return
+        # The page binds when this returns. Checking for another office host
+        # waits on the network, so that check runs beside the page.
+        self._office_hold = True
+        threading.Thread(target=self._office_watch, daemon=True).start()
         self.db.log("TraKoRi host started")
+
+    def _start_heal(self) -> None:
+        if self._heal_started or not config.heal_enabled():
+            return
+        self._heal_started = True
+        threading.Thread(target=self._heal_loop, daemon=True).start()
+
+    def _run_as_office(self) -> None:
+        self._mark_hosting(True)
+        if not self.wake.active:
+            self.wake.acquire()
+        self._start_heal()
+        try:
+            self.note_presence()
+        except Exception:
+            log.exception("Could not check which copiers are on this network")
+        threading.Thread(target=self._refresh_names, daemon=True).start()
+        if self._office_up:
+            self._resume_sharing()
+            return
+        self._office_up = True
+        threading.Thread(target=self._bring_up, daemon=True).start()
+
+    def _mark_hosting(self, on: bool) -> None:
+        self.db.set_setting(officepeer.HOSTING, "1" if on else "0")
+
+    def _office_watch(self) -> None:
+        """Step aside when the office PC is on. Take over after it shuts down."""
+        delay = 0.0
+        while not self._heal_stop.wait(delay):
+            delay = 25.0
+            try:
+                other = self.presence.look(self.db)
+            except Exception:
+                log.exception("Could not check for another TraKoRi on this network")
+                if self._office_hold:
+                    self._office_hold = False
+                    self._become_office()
+                continue
+            if other:
+                self._office_hold = False
+                if self._office_up:
+                    if self._office_other != other:
+                        self._yield_office(other)
+                elif self._office_other != other:
+                    self._office_other = other
+                    self._mark_hosting(False)
+                    self.db.log(officepeer.held_message(other))
+                continue
+            if self._office_hold or self._office_other:
+                self._office_hold = False
+                self._become_office()
+
+    def _yield_office(self, other: str) -> None:
+        self._office_other = other
+        self._mark_hosting(False)
+        self.wake.release()
+        self.advertiser.close()
+        self._stop_gateway()
+        self.db.log(officepeer.held_message(other))
+
+    def _stop_gateway(self) -> None:
+        httpd = self.gateway.httpd
+        if httpd is None:
+            return
+        try:
+            httpd.shutdown()
+            httpd.server_close()
+        except Exception:
+            log.exception("The print announcement could not be stopped")
+        self.gateway.httpd = None
+
+    def _resume_sharing(self) -> None:
+        if config.simulate():
+            return
+        if config.ipp_enabled() and config.is_windows() and self.gateway.httpd is None:
+            try:
+                self.gateway.start()
+            except Exception:
+                log.exception("The print announcement could not be started")
+        for printer in self.db.printers():
+            if printer.get("status") in ("ONLINE", "PROVISIONED"):
+                try:
+                    self.advertiser.publish(printer)
+                except Exception:
+                    log.exception("A printer could not be announced")
+
+    def _become_office(self) -> None:
+        try:
+            other = self.presence.claim(self.db)
+        except Exception:
+            log.exception("Could not check for another TraKoRi on this network")
+            other = ""
+        if other:
+            self._office_other = other
+            self._mark_hosting(False)
+            return
+        self._office_other = ""
+        self._run_as_office()
+        self.db.log("This PC is the office host.")
 
     def _bring_up(self) -> None:
         """Finish wake, sharing, and a short printer check after the page can open."""
@@ -260,8 +512,9 @@ class Engine:
             scans.provision_share(self.db)
             smtprelay.start(self.db)
             threading.Thread(target=self._scan_watch, daemon=True).start()
-            from . import cloud
+            from . import canary, cloud
             threading.Thread(target=cloud.loop, args=(self, self._heal_stop), daemon=True).start()
+            threading.Thread(target=canary.loop, args=(self, self._heal_stop), daemon=True).start()
             self._remember_host_ip()
             self.start_discovery(None, ["public"], full=False)
         except Exception:
@@ -290,6 +543,7 @@ class Engine:
         self._heal_stop.set()
         self.wake.release()
         self.advertiser.close()
+        self.presence.close()
 
     def status(self) -> dict[str, Any]:
         self._trim_jobs()
@@ -309,6 +563,10 @@ class Engine:
         }
 
     def start_discovery(self, cidr: str | None, communities: list[str], full: bool = True) -> dict[str, Any]:
+        if self.office_other:
+            if full:
+                raise ValueError(officepeer.held_message(self.office_other))
+            return {"job_id": "", "status": "ERROR", "stream_url": ""}
         if cidr:
             from printhub.netinfo import hosts_for_subnets
             hosts_for_subnets(cidr)
@@ -395,6 +653,7 @@ class Engine:
         return {"job_id": job_id, "status": "QUEUED", "stream_url": f"/api/ws/discovery/{job_id}"}
 
     def add_discovered(self, job_id: str, ids: list[str]) -> str:
+        self._refuse_second_host()
         job = self.jobs.get(job_id)
         if not job or job.get("status") != "DONE":
             raise ValueError("That scan is no longer available. Scan again.")
@@ -409,7 +668,7 @@ class Engine:
                 kept.append(row)
                 continue
             if self.db.is_removed(str(row.get("serial_number") or ""), str(row.get("mac_address") or "")):
-                continue
+                self.db.forget_removed_match(str(row.get("serial_number") or ""), str(row.get("mac_address") or ""))
             row = dict(row)
             known = self.db.find_existing_printer(row)
             current = self.db.printer(known) if known else None
@@ -442,6 +701,7 @@ class Engine:
             self.jobs.pop(key, None)
 
     def provision(self, printer_id: str, share: str | None, airprint: bool) -> dict[str, Any]:
+        self._refuse_second_host()
         printer = self.db.printer(printer_id)
         if not printer:
             raise ValueError("That copier is not in the discovery list. Scan again.")
@@ -460,7 +720,10 @@ class Engine:
             and not spooler.printer_driver_installed(str(printer.get("driver_name") or ""))
         )
         if missing_driver:
-            error = "Save the driver for this copier on this computer first. The shared queue needs that driver."
+            error = (
+                "Save the driver for this copier on this computer first. "
+                "Upload the driver on this copier's page. It is used only for this copier."
+            )
             result = {"queue_name": share_name, "port_created": f"IP_{printer['ip_address']}",
                       "driver_staged": printer["driver_name"]}
         elif config.is_windows() and not config.simulate() and not driverstore.is_admin():
@@ -480,6 +743,9 @@ class Engine:
                     result = spooler.provision(printer, share_name, inf)
                 except spooler.SpoolerError as exc:
                     error = str(exc)
+                    raw = getattr(exc, "raw", "")
+                    if raw and raw.strip() != error:
+                        self.db.log(f"Windows: {raw[:400].replace(chr(10), ' ')}", level="error")
             if result is None:
                 result = {"queue_name": share_name, "port_created": f"IP_{printer['ip_address']}",
                           "driver_staged": printer["driver_name"]}
@@ -673,6 +939,7 @@ class Engine:
     def duplicate_queue(self, printer_id: str, new_shared_name: str, overrides: dict[str, Any] | None = None,
                         source_share: str | None = None, prepared: bytes | None = None) -> dict[str, Any]:
         """A second shared queue on the same port and driver, with the same trays and finisher."""
+        self._refuse_second_host()
         printer = self.db.printer(printer_id)
         if not printer:
             raise ValueError("That copier is not on this host.")
@@ -817,6 +1084,30 @@ class Engine:
         self.db.log(f"Removed {label}")
         return label
 
+    def _saved_black_and_white(self, share: str) -> bool:
+        """The color choice saved on this driver. PageOutputColor is the driver's own word for it."""
+        profile = self.db.queue_profile_by_share(share)
+        if not profile:
+            return False
+        if str(profile.get("default_color_mode") or profile.get("color_mode") or "") == "MONOCHROME":
+            return True
+        try:
+            data = json.loads(str(profile.get("driver_data_json") or "{}"))
+        except json.JSONDecodeError:
+            return False
+        job = data.get("job") if isinstance(data, dict) else None
+        features = job.get("features") if isinstance(job, dict) else None
+        if not isinstance(features, list):
+            return False
+        for item in features:
+            if not isinstance(item, dict):
+                continue
+            feature = str(item.get("feature") or "").lower()
+            option = str(item.get("option") or "").lower()
+            if "color" in feature and option in {"monochrome", "grayscale", "gray", "greyscale", "black"}:
+                return True
+        return False
+
     def test_print(self, printer_id: str, share: str = "") -> str:
         """Print a test page through the driver the office chose."""
         printer = self.db.printer(printer_id)
@@ -833,9 +1124,14 @@ class Engine:
             self.db.log(f"Test page for {label}")
             return f"Sent a test page for {label}."
         if chosen and spooler.queue_installed(chosen):
-            spooler.print_test_page(chosen)
-            self.db.log(f"Sent a Windows test page to {label}")
-            return f"Sent a test page to {label} through the Windows driver."
+            mono = self._saved_black_and_white(chosen)
+            try:
+                spooler.print_test_page(chosen, mono=mono)
+            except spooler.SpoolerError as exc:
+                raise ValueError(str(exc) or "The test page could not be sent.") from exc
+            tone = "in black and white" if mono else "in color"
+            self.db.log(f"Sent a test page to {label} {tone}")
+            return f"Sent a test page to {label} through the Windows driver. It prints {tone}, using the settings saved on that driver."
         if chosen and chosen != str(printer.get("shared_name") or ""):
             raise ValueError(f"{chosen} is not on this computer yet. Create the shared printer first.")
         from printhub import ipp
@@ -880,9 +1176,12 @@ class Engine:
                     names.append(name)
         windows = spooler.list_queues(names) if names else []
         by_name = {str(queue.get("name") or ""): queue for queue in windows}
+        try:
+            spooler.enable_job_history()
+        except Exception:
+            pass
+        remembered = spooler.finished_jobs(names) if names else []
         from . import reach
-        if include_devices:
-            self.note_presence()
         live = []
         if not config.simulate():
             for printer in printers:
@@ -949,8 +1248,45 @@ class Engine:
                         copier_ongoing.append(row)
                 for job in device.get("history") or []:
                     history.append(_device_row(job, allowed))
+            queue_names = {str(queue.get("name") or "").casefold() for queue in queues}
+            seen_hist = {
+                (
+                    str(row.get("document") or "").casefold(),
+                    str(row.get("user") or "").casefold(),
+                    str(row.get("submitted") or ""),
+                )
+                for row in history
+            }
+            for item in remembered:
+                if str(item.get("printer") or "").casefold() not in queue_names:
+                    continue
+                stamp = _job_clock(str(item.get("submitted") or ""))
+                document = str(item.get("document") or "Document")
+                user = str(item.get("user") or "Unknown")
+                key = (document.casefold(), user.casefold(), stamp)
+                if key in seen_hist:
+                    continue
+                seen_hist.add(key)
+                history.append({
+                    "id": int(item.get("id") or 0),
+                    "document": document,
+                    "user": user,
+                    "computer": item.get("computer") or "",
+                    "status": "Printed",
+                    "detail": "",
+                    "stopped": False,
+                    "priority": 1,
+                    "pages": int(item.get("pages") or 0),
+                    "printed": int(item.get("pages") or 0),
+                    "submitted": stamp,
+                    "place": f"This PC – {item.get('printer') or ''}",
+                    "printer": str(item.get("printer") or ""),
+                    "kind": "windows",
+                    "flags": {"pause": False, "resume": False, "cancel": False, "priority": False},
+                })
             ongoing = _merge_sending(windows_ongoing, copier_ongoing)
             label = f"{printer.get('brand') or ''} {printer.get('model') or ''}".strip() or pid
+            live = device.get("machine") if isinstance(device, dict) else None
             copiers.append({
                 "id": pid,
                 "name": label,
@@ -962,6 +1298,7 @@ class Engine:
                 "ongoing": ongoing,
                 "history": history,
                 "note": note,
+                "machine": _queue_machine(printer, live if isinstance(live, dict) else None),
             })
         copiers.sort(key=lambda item: (bool(item["offline"]), str(item["name"]).lower()))
         from datetime import datetime
@@ -1028,9 +1365,15 @@ class Engine:
     def _by_share(self, share: str) -> dict[str, Any] | None:
         return self.db.printer_by_share(share)
 
+    def _refuse_second_host(self) -> None:
+        if self.office_other:
+            raise ValueError(officepeer.held_message(self.office_other))
+
     def _heal_loop(self) -> None:
         ticks = 0
         while not self._heal_stop.wait(15):
+            if self.office_other:
+                continue
             ticks += 1
             try:
                 self.note_presence(fresh=True)
@@ -1039,13 +1382,22 @@ class Engine:
             if ticks % 4 == 0:
                 self.refresh_address()
                 self.heal_once()
+                try:
+                    self._correct_names()
+                except Exception:
+                    log.exception("Could not correct a copier name")
             if ticks % 40 == 0:
                 self.refresh_monitors()
+                try:
+                    from . import license
+                    license.maybe_refresh(self.db)
+                except Exception:
+                    log.exception("license refresh failed")
 
     def refresh_monitors(self) -> None:
         """Read meters for a couple of copiers. The page uses the last reading."""
-        from . import monitor
-        if config.simulate():
+        from . import license, monitor
+        if config.simulate() or not license.features_on(self.db):
             return
         now = time.time()
         done = 0
@@ -1108,7 +1460,7 @@ class Engine:
             self.db.set_reachable(pid, here)
         if word == previous_word:
             return
-        if previous_word is None and word == "Ready":
+        if previous_word is None and word == "ONLINE":
             return
         label = f"{printer.get('brand') or ''} {printer.get('model') or ''}".strip() or pid
         share = str(printer.get("shared_name") or "")
@@ -1122,17 +1474,50 @@ class Engine:
             fresh = self.db.printer(pid)
             if fresh and fresh.get("status") == "ONLINE" and not config.simulate():
                 self.advertiser.publish(fresh)
-        if word == "Sleeping":
+        if word == "SLEEPING":
             self.db.log(f"{label} is sleeping")
-        elif word == "Ready":
-            self.db.log(f"{label} is ready")
+        elif word == "ONLINE":
+            self.db.log(f"{label} is online")
         else:
             self.db.log(f"{label}: {word}")
 
+    def copier_status(self) -> list[dict[str, str]]:
+        """The latest reading from each copier: ONLINE, SLEEPING, OFFLINE, or its own message."""
+        from . import reach
+        rows = []
+        for printer in self.db.printers():
+            word = self._device_state.get(str(printer["id"]), "")
+            if not word and int(printer.get("reachable") if printer.get("reachable") is not None else 1) == 0:
+                word = "OFFLINE"
+            rows.append({
+                "id": str(printer["id"]),
+                "status": word,
+                "tone": reach.tone(word) if word else "",
+            })
+        return rows
+
+    def _refresh_names(self) -> None:
+        try:
+            self._correct_names()
+        except Exception:
+            log.exception("Could not correct a copier name")
+
     def shown_printers(self) -> list[dict[str, Any]]:
-        self._correct_names()
-        self.note_presence()
+        """Copiers for a page. Status is the last reading, not a new poll."""
         return [self._shown(printer) for printer in self.db.printers()]
+
+    def report_printers(self) -> list[dict[str, Any]]:
+        """Copiers for a dealer check-in, with the last status already saved here."""
+        rows = []
+        for printer in self.db.printers():
+            row = dict(printer)
+            word = self._device_state.get(str(printer["id"]), "")
+            if word:
+                row["status"] = word
+            elif int(row.get("reachable") if row.get("reachable") is not None else 1) == 0:
+                row["status"] = "OFFLINE"
+            rows.append(row)
+        return rows
 
     def _correct_names(self) -> None:
         """A Canon that answered as Unknown printer, or as iR-ADV without the brand, is still a Canon."""
@@ -1176,8 +1561,6 @@ class Engine:
             self.db.log(f"{info['brand']} {info['model']} sent its model")
 
     def shown_printer(self, printer_id: str) -> dict[str, Any] | None:
-        self._correct_names()
-        self.note_presence()
         printer = self.db.printer(printer_id)
         return self._shown(printer) if printer else None
 
@@ -1186,6 +1569,9 @@ class Engine:
         chosen = driverstore.choose(printer)
         if chosen:
             shown["driver_name"] = str(chosen["driver_name"])
+            shown["driver_source"] = str(chosen.get("source") or "")
+        else:
+            shown["driver_source"] = ""
         shown["queue_ready"] = self._queue_ready(printer)
         shown["driver_installed"] = bool(chosen) or shown["queue_ready"]
         download = fingerprint.driver_download(str(printer.get("brand") or ""), str(printer.get("model") or ""))
@@ -1226,17 +1612,24 @@ class Engine:
                 self.advertiser.publish(printer)
 
     def heal_once(self) -> None:
+        from . import license
+        if not license.features_on(self.db):
+            return
         table = winnet.arp_table()
-        scanned: list[dict[str, Any]] | None = None
+        found: list[dict[str, Any]] | None = None
         for printer in self.db.printers():
             if printer["status"] not in ("ONLINE", "PROVISIONED"):
                 continue
             mac = (printer.get("mac_address") or "").lower()
             if not mac or mac.startswith("pending-"):
                 continue
-            current = next((ip for ip, found in table.items() if found == mac), None)
+            current = next((ip for ip, seen in table.items() if seen == mac), None)
             if not current:
-                current, scanned = self._seek_copier(printer, scanned)
+                current = self._last_address(printer)
+            if not current:
+                if found is None:
+                    found = self._find_moved()
+                current = self._match_moved(printer, found)
             if not current or current == printer["ip_address"]:
                 continue
             self._move_printer(printer, current)
@@ -1284,12 +1677,13 @@ class Engine:
                     names.append(share)
         return names
 
-    def _seek_copier(self, printer: dict[str, Any], scanned: list[dict[str, Any]] | None) -> tuple[str | None, list[dict[str, Any]] | None]:
-        """Find a copier the ARP cache does not list, by MAC address or serial number."""
+    def _last_address(self, printer: dict[str, Any]) -> str | None:
+        """The copier is still at its saved address, or the address table already has its MAC."""
+        if config.simulate():
+            return None
         mac = str(printer.get("mac_address") or "").lower()
-        serial = str(printer.get("serial_number") or "").strip().lower()
-        if not config.simulate():
-            ip = str(printer.get("ip_address") or "")
+        ip = str(printer.get("ip_address") or "")
+        if ip:
             try:
                 from .hidden import run as hidden_run
                 hidden_run(["ping", "-n", "1", "-w", "400", ip], capture_output=True, timeout=3)
@@ -1297,20 +1691,57 @@ class Engine:
                 pass
             seen = winnet.mac_for(ip)
             if seen and seen == mac:
-                return ip, scanned
-            moved = next((addr for addr, found in winnet.arp_table().items() if found == mac), None)
-            if moved:
-                return moved, scanned
-        if scanned is None:
-            from . import discover
+                return ip
+        return next((addr for addr, found in winnet.arp_table().items() if found == mac), None)
+
+    def _find_moved(self) -> list[dict[str, Any]]:
+        """Wake the local network and read MAC and serial. This does not scan printer ports."""
+        if config.simulate():
+            return []
+        self._wake_local()
+        rows = []
+        for ip, mac in winnet.arp_table().items():
+            rows.append({
+                "ip_address": ip,
+                "mac_address": mac,
+                "serial_number": self._serial_at(ip),
+            })
+        return rows
+
+    def _wake_local(self) -> None:
+        from concurrent.futures import ThreadPoolExecutor
+        from printhub.netinfo import scan_hosts
+        from .hidden import run as hidden_run
+        try:
+            hosts = scan_hosts()
+        except Exception:
+            log.exception("Could not list this network")
+            return
+
+        def ping(ip: str) -> None:
             try:
-                scanned = discover.scan(None, ["public"], full=True)
-            except Exception:
-                log.exception("Could not scan for a copier that left its old address")
-                scanned = []
-        for row in scanned:
+                hidden_run(["ping", "-n", "1", "-w", "250", ip], capture_output=True, timeout=2)
+            except (OSError, subprocess.SubprocessError):
+                pass
+
+        if hosts:
+            with ThreadPoolExecutor(max_workers=64) as pool:
+                list(pool.map(ping, hosts))
+
+    def _serial_at(self, ip: str) -> str:
+        from printhub import snmp
+        try:
+            raw = snmp.get(ip, [snmp.OIDS["serial"]], community="public", timeout=0.6, retries=0)
+        except (OSError, TimeoutError, ValueError, IndexError):
+            return ""
+        return str(raw.get(snmp.OIDS["serial"]) or "").strip()
+
+    def _match_moved(self, printer: dict[str, Any], found: list[dict[str, Any]]) -> str | None:
+        mac = str(printer.get("mac_address") or "").lower()
+        serial = str(printer.get("serial_number") or "").strip().lower()
+        for row in found:
             row_mac = str(row.get("mac_address") or "").lower()
             row_serial = str(row.get("serial_number") or "").strip().lower()
             if row_mac == mac or (serial and not serial.startswith("unknown") and row_serial == serial):
-                return str(row.get("ip_address") or "") or None, scanned
-        return None, scanned
+                return str(row.get("ip_address") or "") or None
+        return None

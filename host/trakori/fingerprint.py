@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+import time
 from typing import Any
 
 # brand token, display brand, Windows driver name TraKoRi attaches to the queue
@@ -10,6 +11,11 @@ SIGNATURES: list[tuple[str, str, str]] = [
     ("savin", "Ricoh", "Ricoh Universal PCL6 Driver"),
     ("lanier", "Ricoh", "Ricoh Universal PCL6 Driver"),
     ("aficio", "Ricoh", "Ricoh Universal PCL6 Driver"),
+    ("gestetner", "Ricoh", "Ricoh Universal PCL6 Driver"),
+    ("nashuatec", "Ricoh", "Ricoh Universal PCL6 Driver"),
+    ("rex-rotary", "Ricoh", "Ricoh Universal PCL6 Driver"),
+    ("rex rotary", "Ricoh", "Ricoh Universal PCL6 Driver"),
+    ("infotec", "Ricoh", "Ricoh Universal PCL6 Driver"),
     ("canon", "Canon", "Canon UFR II / PCL6 Driver"),
     ("imagerunner", "Canon", "Canon UFR II / PCL6 Driver"),
     ("imagepress", "Canon", "Canon UFR II / PCL6 Driver"),
@@ -20,9 +26,17 @@ SIGNATURES: list[tuple[str, str, str]] = [
     ("kyocera", "Kyocera", "Kyocera KX Print Driver"),
     ("ecosys", "Kyocera", "Kyocera KX Print Driver"),
     ("taskalfa", "Kyocera", "Kyocera KX Print Driver"),
+    ("copystar", "Kyocera", "Kyocera KX Print Driver"),
+    ("utax", "Kyocera", "Kyocera KX Print Driver"),
+    ("triumph-adler", "Kyocera", "Kyocera KX Print Driver"),
+    ("triumph adler", "Kyocera", "Kyocera KX Print Driver"),
     ("xerox", "Xerox", "Xerox Global Print Driver PCL6"),
     ("altalink", "Xerox", "Xerox Global Print Driver PCL6"),
     ("versalink", "Xerox", "Xerox Global Print Driver PCL6"),
+    ("fujifilm", "Xerox", "Xerox Global Print Driver PCL6"),
+    ("fuji xerox", "Xerox", "Xerox Global Print Driver PCL6"),
+    ("fuji-xerox", "Xerox", "Xerox Global Print Driver PCL6"),
+    ("apeos", "Xerox", "Xerox Global Print Driver PCL6"),
     ("konica", "Konica Minolta", "Konica Minolta bizhub Universal"),
     ("minolta", "Konica Minolta", "Konica Minolta bizhub Universal"),
     ("bizhub", "Konica Minolta", "Konica Minolta bizhub Universal"),
@@ -88,13 +102,13 @@ def _driver_page(text: str, model: str) -> tuple[str, str] | None:
         return ("https://support.brother.com/g/b/productsearch.aspx?c=us&lang=en&content=dl", "Brother driver")
     if _mentions(text, "lexmark"):
         return ("https://support.lexmark.com/en_us/drivers-downloads.html", "Lexmark driver")
-    if any(_mentions(text, token) for token in ("xerox", "altalink", "versalink", "workcentre")):
+    if any(_mentions(text, token) for token in ("xerox", "altalink", "versalink", "workcentre", "fujifilm", "fuji xerox", "fuji-xerox", "apeos")):
         return ("https://www.support.xerox.com/en-us/product/global-printer-driver/downloads", "Xerox Global Print Driver")
-    if any(_mentions(text, token) for token in ("ricoh", "savin", "lanier", "aficio")):
+    if any(_mentions(text, token) for token in ("ricoh", "savin", "lanier", "aficio", "gestetner", "nashuatec", "rex-rotary", "rex rotary", "infotec")):
         return ("https://www.ricoh-usa.com/en/support-and-download", "Ricoh PCL6 driver")
     if any(_mentions(text, token) for token in ("canon", "imagerunner", "imagepress", "imageclass", "ir-adv", "ir adv", "imageforce")):
         return ("https://www.usa.canon.com/support/software-and-drivers", "Canon UFR II driver")
-    if any(_mentions(text, token) for token in ("kyocera", "ecosys", "taskalfa")):
+    if any(_mentions(text, token) for token in ("kyocera", "ecosys", "taskalfa", "copystar", "utax", "triumph-adler", "triumph adler")):
         return ("https://www.kyoceradocumentsolutions.us/en/support/downloads.html", "Kyocera KX driver")
     if any(_mentions(text, token) for token in ("konica", "minolta", "bizhub")):
         return ("https://www.konicaminolta.com/us-en/support", "Konica Minolta driver")
@@ -212,6 +226,9 @@ def _toner_key(name: str) -> str:
     if token in _SHORT:
         return _SHORT[token] + "_toner"
     color = next((key for word, key in _COLORS if word in token.split() or word in token), "")
+    cartridge = re.search(r"\b(?:tk|ck)\s*\d+([cmyk])\b", token)
+    if cartridge:
+        return {"c": "cyan", "m": "magenta", "y": "yellow", "k": "black"}[cartridge.group(1)] + "_toner"
     if "waste" in token:
         return "waste_toner"
     if "belt" in token:
@@ -395,13 +412,43 @@ def _tray_name(name: str) -> str:
 
 def _has_fax(attrs: dict[str, Any], extra: dict[str, Any]) -> bool:
     blob = " ".join(str(value).lower() for value in list(attrs.values())[:40])
-    if "fax" in blob:
+    if "fax" in blob or re.search(r"wfx\b", blob):
         return True
-    for index in range(1, 5):
-        text = str(extra.get(f"device.{index}") or "").lower()
-        if "fax" in text:
+    for index in range(1, 9):
+        text = str(extra.get(f"device.{index}") or extra.get(f"option.{index}") or "").lower()
+        if "fax" in text or re.search(r"wfx\b", text):
             return True
     return False
+
+
+_fax_seen: dict[str, tuple[float, bool]] = {}
+
+
+def fax_board(ip: str) -> bool:
+    """True when the copier answers the IPP fax path. Cached for ten minutes."""
+    host = str(ip or "").strip()
+    if not host:
+        return False
+    moment = time.time()
+    cached = _fax_seen.get(host)
+    if cached and moment - cached[0] < 600:
+        return cached[1]
+    found = False
+    try:
+        from printhub import ipp
+        for port, tls in ((443, True), (631, False)):
+            try:
+                ipp.get_printer_attributes(
+                    host, port=port, path="ipp/faxout", tls=tls, timeout=1.5, attrs=["printer-state"],
+                )
+                found = True
+                break
+            except (OSError, ipp.IPPError):
+                continue
+    except Exception:
+        found = False
+    _fax_seen[host] = (moment, found)
+    return found
 
 
 def present_features(features: dict[str, Any] | None, detected: list[str] | None = None) -> dict[str, Any]:

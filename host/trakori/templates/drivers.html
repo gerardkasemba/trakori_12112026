@@ -1,0 +1,198 @@
+{% extends "base.html" %}
+{% block title %}Drivers · TraKoRi{% endblock %}
+{% block content %}
+<section class="w-full">
+  <div class="mb-6">
+    <h1 class="text-2xl font-bold text-ink">Drivers</h1>
+    <p class="text-muted mt-1 max-w-3xl">Save the Windows driver for each brand on this PC. TraKoRi unpacks a setup program and keeps the driver here so every computer can add the shared printer.</p>
+  </div>
+
+  {% if notice %}<p class="flash {{ 'bad' if notice_bad else '' }} mb-4">{{ notice }}</p>{% endif %}
+
+  <div class="grid grid-cols-1 xl:grid-cols-5 gap-4 items-start">
+    <div class="xl:col-span-2 bg-surface border border-line rounded-2xl p-5">
+      <h2 class="text-base font-semibold text-ink">Add a driver</h2>
+      <p class="text-sm text-muted mt-1 mb-4">Upload the driver you downloaded. An .exe, .zip, or .inf is fine. TraKoRi unpacks a setup program and keeps the driver on this PC for that brand.</p>
+      <form class="driver-upload" id="driver-upload" method="post" action="/drivers/upload" enctype="multipart/form-data">
+        <label class="drop">
+          <input type="file" name="file" accept=".exe,.msi,.zip,.inf" required>
+          <span class="drop-mark" aria-hidden="true"><svg class="ico drop-ico"><use href="/static/icons.svg?v=60#upload"/></svg></span>
+          <span class="drop-copy">
+            <strong>Choose a driver file</strong>
+            <span>Drop it here, or click to browse. .exe, .msi, .zip, or .inf.</span>
+          </span>
+          <span class="drop-file">No file chosen</span>
+        </label>
+        <button class="self-start inline-flex items-center gap-1.5 rounded-lg bg-accent text-accent-ink px-3 py-2 text-sm font-semibold hover:bg-accent-dark" type="submit">
+          <span>Save driver package</span>
+        </button>
+        <div class="upload-result" hidden role="alert"></div>
+      </form>
+    </div>
+
+    <div class="xl:col-span-3 bg-surface border border-line rounded-2xl p-5">
+      <div class="flex items-end justify-between gap-3 flex-wrap mb-4">
+        <div>
+          <h2 class="text-base font-semibold text-ink">Saved on this PC</h2>
+          <p class="text-sm text-muted mt-0.5" id="package-count">{% if packages %}{{ packages|length }} driver{{ '' if packages|length == 1 else 's' }} on this PC.{% else %}No driver is saved yet.{% endif %}</p>
+        </div>
+        {% if packages|length > 4 %}
+        <label class="relative min-w-[200px] flex-1 max-w-xs">
+          <span class="sr-only">Find a driver</span>
+          <input id="package-filter" type="search" placeholder="Find a driver" aria-label="Find a driver" class="w-full bg-raised border border-line rounded-lg px-3 py-2 text-sm text-ink placeholder:text-muted">
+        </label>
+        {% endif %}
+      </div>
+
+      {% if packages %}
+      <div class="overflow-x-auto -mx-5">
+        <table class="w-full text-sm">
+          <thead>
+            <tr class="text-left text-muted border-y border-line">
+              <th class="font-semibold px-5 py-3 whitespace-nowrap">Driver</th>
+              <th class="font-semibold px-5 py-3 whitespace-nowrap">Brand</th>
+              <th class="font-semibold px-5 py-3 whitespace-nowrap">Where it came from</th>
+              <th class="font-semibold px-5 py-3 text-right whitespace-nowrap"><span class="sr-only">Remove</span></th>
+            </tr>
+          </thead>
+          <tbody id="package-list" class="divide-y divide-line">
+            {% for package in packages %}
+            <tr class="hover:bg-raised driver-line" data-find="{{ package.label }} {{ package.brand }}" {% if loop.index > 4 %}hidden{% endif %}>
+              <td class="px-5 py-3">
+                <div class="flex items-center gap-3 min-w-0">
+                  <span class="w-9 h-9 rounded-lg bg-raised border border-line grid place-items-center text-muted shrink-0" aria-hidden="true">
+                    <svg class="ico" width="16" height="16"><use href="/static/icons.svg?v=61#driver"/></svg>
+                  </span>
+                  <span class="font-medium text-ink">{{ package.label }}</span>
+                </div>
+              </td>
+              <td class="px-5 py-3 text-muted whitespace-nowrap">{{ package.brand or "—" }}</td>
+              <td class="px-5 py-3 whitespace-nowrap">
+                {% if package.kind == "pool" %}
+                <span class="inline-flex items-center rounded-full bg-accent-soft text-accent px-2 py-0.5 text-[11px] font-semibold">From TraKoRi</span>
+                {% elif package.kind == "copier" %}
+                <span class="inline-flex items-center rounded-full bg-raised border border-line text-muted px-2 py-0.5 text-[11px] font-semibold">For one copier</span>
+                {% else %}
+                <span class="inline-flex items-center rounded-full bg-raised border border-line text-muted px-2 py-0.5 text-[11px] font-semibold">Saved here</span>
+                {% endif %}
+              </td>
+              <td class="px-5 py-3 text-right">
+                <form method="post" action="/drivers/package/remove">
+                  <input type="hidden" name="package" value="{{ package.id }}">
+                  <button class="rounded-lg border border-line text-bad px-2.5 py-1.5 text-xs font-semibold hover:border-bad" type="submit">Remove</button>
+                </form>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% if packages|length > 4 %}
+      <button class="mt-4 rounded-lg border border-line bg-raised text-ink px-3 py-2 text-sm font-semibold hover:border-accent" type="button" id="package-more">Show all {{ packages|length }} drivers</button>
+      {% endif %}
+      {% else %}
+      <div class="rounded-xl border border-dashed border-line bg-raised px-5 py-10 text-center">
+        <p class="text-ink font-medium">No drivers yet</p>
+        <p class="text-sm text-muted mt-1">Save a driver on the left. TraKoRi keeps it on this PC for that brand.</p>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+</section>
+<script>
+(function () {
+  const form = document.getElementById("driver-upload");
+  if (!form) return;
+  const input = form.querySelector("input[type=file]");
+  const zone = form.querySelector(".drop");
+  const chosen = form.querySelector(".drop-file");
+  const result = form.querySelector(".upload-result");
+  const button = form.querySelector("button[type=submit]");
+  const label = button.querySelector("span");
+  function showFile() {
+    const file = input.files && input.files[0];
+    chosen.textContent = file ? file.name : "No file chosen";
+    zone.classList.toggle("has-file", !!file);
+    if (file && result) result.hidden = true;
+  }
+  input.addEventListener("change", showFile);
+  input.addEventListener("dragenter", () => zone.classList.add("over"));
+  input.addEventListener("dragover", () => zone.classList.add("over"));
+  input.addEventListener("dragleave", () => zone.classList.remove("over"));
+  input.addEventListener("drop", () => zone.classList.remove("over"));
+  const packageList = document.getElementById("package-list");
+  const packageMore = document.getElementById("package-more");
+  const packageFilter = document.getElementById("package-filter");
+  if (packageList) {
+    const rows = [...packageList.querySelectorAll(".driver-line")];
+    let open = false;
+    function paintPackages() {
+      const query = (packageFilter && packageFilter.value || "").trim().toLowerCase();
+      let shown = 0;
+      rows.forEach((row, index) => {
+        const match = !query || (row.dataset.find || "").toLowerCase().includes(query);
+        const keep = match && (open || query || index < 4);
+        row.hidden = !keep;
+        if (keep) shown += 1;
+      });
+      const count = document.getElementById("package-count");
+      if (count) {
+        count.textContent = query
+          ? (shown ? shown + " matching" : "No driver matches that.")
+          : rows.length + " drivers on this PC.";
+      }
+      if (packageMore) {
+        packageMore.hidden = !!query;
+        packageMore.textContent = open ? "Show fewer" : "Show all " + rows.length + " drivers";
+      }
+    }
+    packageFilter?.addEventListener("input", paintPackages);
+    packageMore?.addEventListener("click", () => { open = !open; paintPackages(); });
+  }
+  function badge(kind) {
+    const mark = kind === "ok"
+      ? '<path class="mark" d="M15 27l7 7 15-16"/>'
+      : '<path class="mark" d="M18 18l16 16M34 18L18 34"/>';
+    return '<div class="result ' + kind + '"><div class="result-badge"><svg class="result-draw" viewBox="0 0 52 52" aria-hidden="true"><circle class="ring" cx="26" cy="26" r="24" fill="none" stroke="currentColor" stroke-width="2.5"/><g fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">' + mark + '</g></svg></div><div><strong class="result-message"></strong></div></div>';
+  }
+  form.addEventListener("submit", async (event) => {
+    if (!window.fetch || !input.files || !input.files.length) return;
+    event.preventDefault();
+    form.classList.add("saving");
+    button.disabled = true;
+    label.textContent = "Saving the driver…";
+    if (result) result.hidden = true;
+    try {
+      const response = await fetch(form.action, { method: "POST", body: new FormData(form) });
+      const html = await response.text();
+      if (!response.ok) {
+        const doc = new DOMParser().parseFromString(html, "text/html");
+        const message = (doc.querySelector(".result-message") || {}).textContent || "That driver could not be saved.";
+        result.innerHTML = badge("bad");
+        result.querySelector(".result-message").textContent = message.trim();
+        result.hidden = false;
+        form.classList.remove("saving");
+        button.disabled = false;
+        label.textContent = "Save driver package";
+        return;
+      }
+      result.innerHTML = badge("ok");
+      result.querySelector(".result-message").textContent = "Saved. The driver is on this PC.";
+      result.hidden = false;
+      window.setTimeout(() => {
+        document.open();
+        document.write(html);
+        document.close();
+      }, 900);
+    } catch (error) {
+      result.innerHTML = badge("bad");
+      result.querySelector(".result-message").textContent = "That driver could not be saved. Try again.";
+      result.hidden = false;
+      form.classList.remove("saving");
+      button.disabled = false;
+      label.textContent = "Save driver package";
+    }
+  });
+})();
+</script>
+{% endblock %}

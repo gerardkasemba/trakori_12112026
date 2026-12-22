@@ -11,8 +11,8 @@ from .config import port, show_window
 
 
 def _url() -> str:
-    from printhub.netinfo import local_ip
-    return f"http://{local_ip() or '127.0.0.1'}:{port()}"
+    """The admin page on this PC. Other computers use TraKoRi-Connect."""
+    return f"http://127.0.0.1:{port()}"
 
 
 def _ensure_stdio() -> None:

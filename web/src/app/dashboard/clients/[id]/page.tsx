@@ -1,12 +1,18 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { CopierFilterForm } from "@/components/copier-filter-form";
+import { DatabaseSetup, databaseNotReady } from "@/components/database-setup";
 import { ConnectionBadge, CopierStatus } from "@/components/status";
+import { copierFilterOf, copierMatches } from "@/lib/copier-filters";
+import { describeTerms, parseTerms } from "@/lib/billing-terms";
 import { requireDealer } from "@/lib/dealer";
+import { canBill, canEditClients, canMakeAccessCode } from "@/lib/roles";
 import { ago, connectionOf, dateTime, isToner, lowSupplies, pages, supplyLabel } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
 import type { Client, Copier, Host } from "@/lib/types";
 import { disconnectHostAction, newAccessCodeAction } from "../../actions";
+import { addContact, removeContact } from "./contact-actions";
 import { CodePanel } from "./code-panel";
 
 export const metadata: Metadata = { title: "Client" };
@@ -16,18 +22,19 @@ export default async function ClientPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ saved?: string; disconnected?: string; owner?: string }>;
+  searchParams: Promise<{ saved?: string; disconnected?: string; owner?: string; contacts?: string; brand?: string; status?: string; toner?: string; offline?: string }>;
 }) {
   const { id } = await params;
   const notice = await searchParams;
-  const { dealer } = await requireDealer();
+  const { dealer, role } = await requireDealer();
   const supabase = await createClient();
 
-  const [{ data: clientData }, { data: hostData }, { data: copierData }, { data: checkInData }] = await Promise.all([
+  const [{ data: clientData }, { data: hostData }, { data: copierData }, { data: checkInData }, contactResult] = await Promise.all([
     supabase.from("clients").select("*").eq("id", id).maybeSingle(),
     supabase.from("hosts").select("*").eq("client_id", id).order("paired_at", { ascending: false }),
     supabase.from("copiers").select("*").eq("client_id", id).order("brand").order("model"),
     supabase.from("check_ins").select("at, copier_count").eq("client_id", id).order("at", { ascending: false }).limit(8),
+    supabase.from("client_contacts").select("id, name, email, phone, role, hears_about").eq("client_id", id).order("name"),
   ]);
   const client = clientData as Client | null;
   if (!client) notFound();
@@ -37,7 +44,9 @@ export default async function ClientPage({
   const host = hosts.find((item) => !item.revoked_at) ?? null;
   const replaced = hosts.find((item) => item.revoked_at && item.revoked_reason === "replaced") ?? null;
   const connection = connectionOf(host);
-  const canEdit = dealer.status === "active";
+  const contacts = (contactResult.error ? [] : (contactResult.data ?? [])) as { id: string; name: string; email: string; phone: string; role: string; hears_about: string[] | null }[];
+  const canEdit = canEditClients(role) && dealer.status === "active";
+  const canCode = canMakeAccessCode(role) && dealer.status === "active";
   const address = [client.address_line1, client.address_line2, [client.city, client.region, client.postal_code].filter(Boolean).join(" ")]
     .filter(Boolean)
     .join(", ");
@@ -63,6 +72,9 @@ export default async function ClientPage({
       </div>
 
       {notice.saved ? <p role="status" className="rounded-lg border border-good/30 bg-good/5 px-4 py-3 text-sm text-good">Changes saved.</p> : null}
+      {notice.contacts === "1" ? <p role="status" className="rounded-lg border border-good/30 bg-good/5 px-4 py-3 text-sm text-good">Contacts saved.</p> : null}
+      {notice.contacts === "full" ? <p className="rounded-lg border border-bad/30 bg-bad/5 px-4 py-3 text-sm text-bad">This client already has 12 contacts.</p> : null}
+      {notice.contacts === "0" ? <p className="rounded-lg border border-bad/30 bg-bad/5 px-4 py-3 text-sm text-bad">That contact was not saved.</p> : null}
       {notice.disconnected ? (
         <p role="status" className="rounded-lg border border-line bg-card px-4 py-3 text-sm">
           The office PC is disconnected. It stops sending readings at its next check-in. Make a new access code to connect again.
@@ -120,7 +132,7 @@ export default async function ClientPage({
               connection.
             </p>
           )}
-          {host && canEdit ? (
+          {host && canCode ? (
             <form action={disconnectHostAction.bind(null, client.id)} className="mt-6">
               <button type="submit" className="btn btn-danger">
                 Disconnect this PC
@@ -140,7 +152,7 @@ export default async function ClientPage({
               expiresAt={client.access_code_expires_at}
               usedAt={client.access_code_used_at}
               connected={Boolean(host)}
-              canEdit={canEdit}
+              canEdit={canCode}
             />
           </div>
         </section>
@@ -155,8 +167,17 @@ export default async function ClientPage({
             {host ? "The office PC has not reported any copiers yet." : "Copiers appear here after the office connects."}
           </div>
         ) : (
-          <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-            {copiers.map((copier) => {
+          <>
+            <div className="mt-4">
+              <CopierFilterForm
+                action={`/dashboard/clients/${client.id}`}
+                brands={[...new Set(copiers.map((copier) => copier.brand).filter(Boolean))].sort()}
+                statuses={[...new Set(copiers.map((copier) => copier.status).filter(Boolean))].sort()}
+                query={notice}
+              />
+            </div>
+            <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+            {copiers.filter((copier) => copierMatches(copier, copierFilterOf(notice))).map((copier) => {
               const low = lowSupplies(copier.supplies);
               const toners = Object.entries(copier.supplies ?? {}).filter(([key]) => isToner(key));
               const actions = [...(copier.prediction?.toner ?? []), ...(copier.prediction?.parts ?? [])].filter((line) => line.act);
@@ -171,6 +192,7 @@ export default async function ClientPage({
                       <p className="font-semibold">{[copier.brand, copier.model].filter(Boolean).join(" ") || "Copier"}</p>
                       <p className="text-sm text-muted">
                         {copier.serial_number ? `Serial ${copier.serial_number}` : "No serial read"} · {copier.ip_address || "No address"}
+                        {copier.location ? ` · ${copier.location}` : ""}
                       </p>
                     </div>
                     <CopierStatus status={copier.status} />
@@ -193,6 +215,11 @@ export default async function ClientPage({
                     <div>
                       <dt className="text-muted">Pages</dt>
                       <dd className="font-medium">{pages(copier.total_pages) || "Not read"}</dd>
+                      {typeof copier.black_pages === "number" || typeof copier.color_pages === "number" ? (
+                        <dd className="text-xs text-muted">
+                          Black {pages(copier.black_pages) || "None"} · Color {pages(copier.color_pages) || "None"}
+                        </dd>
+                      ) : null}
                     </div>
                     <div>
                       <dt className="text-muted">Alerts</dt>
@@ -210,7 +237,11 @@ export default async function ClientPage({
                 </Link>
               );
             })}
-          </div>
+            </div>
+            {copiers.filter((copier) => copierMatches(copier, copierFilterOf(notice))).length === 0 ? (
+              <p className="mt-4 text-sm text-muted">No copiers match these filters.</p>
+            ) : null}
+          </>
         )}
       </section>
 
@@ -227,6 +258,7 @@ export default async function ClientPage({
               ["Contract", client.contract_number],
               ["Copiers covered", String(client.copier_limit)],
               ["Monitoring", client.status === "active" ? "Active" : "Paused"],
+              ["Billing day", String(client.billing_day ?? 1)],
             ].map(([label, value]) => (
               <div key={label}>
                 <dt className="text-muted">{label}</dt>
@@ -234,6 +266,19 @@ export default async function ClientPage({
               </div>
             ))}
           </dl>
+          {"billing_terms" in client ? (
+            <p className="mt-4 text-sm">
+              {describeTerms(parseTerms(client.billing_terms))}
+              {canBill(role) ? (
+                <>
+                  {" "}
+                  <Link href={`/dashboard/billing?client=${client.id}`} className="font-medium text-olive underline-offset-4 hover:underline">
+                    Set billing
+                  </Link>
+                </>
+              ) : null}
+            </p>
+          ) : null}
           {client.notes ? <p className="mt-4 whitespace-pre-line rounded-lg bg-soft p-3 text-sm">{client.notes}</p> : null}
         </section>
 
@@ -255,6 +300,86 @@ export default async function ClientPage({
           )}
         </section>
       </div>
+
+      <section className="card p-6" aria-labelledby="contacts-title">
+        <h2 id="contacts-title" className="text-lg font-semibold">People at this office</h2>
+        <p className="mt-1 text-sm text-muted">Office manager, the person who handles the copier, and accounts payable can each be listed, with what they should hear about.</p>
+        {databaseNotReady(contactResult.error) ? <div className="mt-4"><DatabaseSetup /></div> : null}
+        {contacts.length ? (
+          <ul className="mt-4 divide-y divide-line text-sm">
+            {contacts.map((person) => (
+              <li key={person.id} className="flex flex-wrap items-start justify-between gap-3 py-3">
+                <div>
+                  <p className="font-medium">{person.name} · {CONTACT_ROLE[person.role] ?? person.role}</p>
+                  <p className="text-muted">{[person.email, person.phone].filter(Boolean).join(" · ") || "No email or phone"}</p>
+                  <p className="text-muted">{(person.hears_about ?? []).map((topic) => CONTACT_TOPIC[topic] ?? topic).join(", ") || "Nothing selected yet"}</p>
+                </div>
+                {canEdit ? (
+                  <form action={removeContact.bind(null, client.id)}>
+                    <input type="hidden" name="id" value={person.id} />
+                    <button type="submit" className="btn btn-secondary">Remove</button>
+                  </form>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        ) : databaseNotReady(contactResult.error) ? null : (
+          <p className="mt-3 text-sm text-muted">No extra contacts yet. The client record above is still the main contact.</p>
+        )}
+        {canEdit && !databaseNotReady(contactResult.error) ? (
+          <form action={addContact.bind(null, client.id)} className="mt-4 grid gap-3 sm:grid-cols-2">
+            <div>
+              <label htmlFor="contact-name" className="label">Name</label>
+              <input id="contact-name" name="name" required maxLength={120} className="input" autoComplete="off" />
+            </div>
+            <div>
+              <label htmlFor="contact-role" className="label">Role</label>
+              <select id="contact-role" name="role" className="input" defaultValue="copier">
+                <option value="office">Office manager</option>
+                <option value="copier">Copier contact</option>
+                <option value="billing">Accounts payable</option>
+                <option value="other">Other</option>
+              </select>
+            </div>
+            <div>
+              <label htmlFor="contact-email" className="label">Email</label>
+              <input id="contact-email" name="email" type="email" maxLength={254} className="input" autoComplete="off" />
+            </div>
+            <div>
+              <label htmlFor="contact-phone" className="label">Phone</label>
+              <input id="contact-phone" name="phone" type="tel" maxLength={40} className="input" autoComplete="off" />
+            </div>
+            <fieldset className="sm:col-span-2">
+              <legend className="label">They should hear about</legend>
+              <div className="flex flex-wrap gap-4">
+                {Object.entries(CONTACT_TOPIC).map(([value, label]) => (
+                  <label key={value} className="flex items-center gap-2 text-sm">
+                    <input type="checkbox" name={`hear_${value}`} value="1" className="size-4" />
+                    {label}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+            <div>
+              <button type="submit" className="btn btn-primary">Add contact</button>
+            </div>
+          </form>
+        ) : null}
+      </section>
     </div>
   );
 }
+
+const CONTACT_ROLE: Record<string, string> = {
+  office: "Office manager",
+  copier: "Copier contact",
+  billing: "Accounts payable",
+  other: "Other",
+};
+
+const CONTACT_TOPIC: Record<string, string> = {
+  toner: "Toner",
+  alerts: "Alerts",
+  billing: "Billing",
+  service: "Service",
+};

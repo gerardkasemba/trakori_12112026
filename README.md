@@ -67,7 +67,7 @@ Printing never depends on the connection.
    | `ACCESS_CODE_PEPPER` | `openssl rand -base64 48`. Never change it after launch |
    | `NEXT_PUBLIC_SITE_URL` | Your Vercel address |
    | `NEXT_PUBLIC_DOWNLOAD_WINDOWS_URL` | Where `TraKoRi-Host-Setup.exe` is published |
-   | `NEXT_PUBLIC_DOWNLOAD_UNIX_URL` | Where `TraKoRi-Host.zip` is published |
+   | `NEXT_PUBLIC_DOWNLOAD_UNIX_URL` | Where `TraKoRi-Host.zip` is published. The zip contains the Mac and Linux installers. |
 
 3. Deploy.
 
@@ -75,6 +75,9 @@ Printing never depends on the connection.
 
 Publish `TraKoRi-Host-Setup.exe` and `TraKoRi-Host.zip` as GitHub release files (or Supabase
 Storage) and point the two download variables at them. They are not committed to the repository.
+Build the Mac installer with `python hostsetup/pack.py` from `host/`. The Mac download is
+`TraKoRi-Host.pkg`, or `TraKoRi-Host.zip` which contains that installer and `TraKoRi-Host.sh`.
+The Python source and the packages stay inside the installer.
 
 ### 4. Point the host at your cloud
 

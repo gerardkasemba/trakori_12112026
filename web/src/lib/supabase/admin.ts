@@ -11,5 +11,8 @@ import { serviceRoleKey, supabaseUrl } from "@/lib/env";
 export function createAdminClient() {
   return createClient(supabaseUrl(), serviceRoleKey(), {
     auth: { persistSession: false, autoRefreshToken: false },
+    global: {
+      fetch: (input, init) => fetch(input, { ...init, cache: "no-store" }),
+    },
   });
 }

@@ -151,14 +151,14 @@ def scan(cidr: str | None, communities: list[str], progress: Callable[[str], Non
     names = [item.strip() for item in communities if str(item).strip()] or ["public"]
     if full and cidr:
         hosts = winnet.subnet_hosts(cidr)
-        say(f"Scanning {len(hosts)} addresses")
+        say(f"Scanning {len(hosts)} {'address' if len(hosts) == 1 else 'addresses'}")
         devices = discovery.discover(
             do_sweep=True, mdns_seconds=2.0, snmp_community=names[0], snmp_communities=names,
             extra_hosts=hosts, hosts_only=True, progress=say,
         )
     elif full:
         hosts = winnet.subnet_hosts(None)
-        say(f"Scanning {len(hosts)} addresses")
+        say(f"Scanning {len(hosts)} {'address' if len(hosts) == 1 else 'addresses'}")
         devices = discovery.discover(
             do_sweep=True, mdns_seconds=2.0, snmp_community=names[0], snmp_communities=names,
             extra_hosts=[], hosts_only=False, progress=say,

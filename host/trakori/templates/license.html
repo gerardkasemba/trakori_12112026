@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}License · TraKoRi{% endblock %}
+{% block content %}
+<section class="hero">
+  <div>
+    <p class="eyebrow">This PC</p>
+    <h1>License</h1>
+    <p>Enter the short code from your account. It looks like LK-XXXX-XXXX, and it works on this PC only. TraKoRi keeps working offline until the key's date.</p>
+  </div>
+</section>
+{% if notice %}<p class="flash {{ 'bad' if notice_bad else '' }}">{{ notice }}</p>{% endif %}
+{% if covered %}
+<p class="flash">Covered by your dealer. This PC does not use a trial or a separate plan. The account page on the website can cancel an office plan you bought yourself.</p>
+{% else %}
+<dl class="account-facts">
+  <div><dt>Status</dt><dd>{{ view.plan or view.mode }}</dd></div>
+  <div><dt>Licensed to</dt><dd>{{ view.company or "Not licensed" }}</dd></div>
+  <div><dt>Valid until</dt><dd>{{ view.until or "—" }}</dd></div>
+  <div><dt>Copiers</dt><dd>{{ shared }}{% if view.limit %} of {{ view.limit }}{% endif %}</dd></div>
+</dl>
+<section class="panel">
+  <h2>Enter a key</h2>
+  <form method="post" action="/settings/license/activate">
+    <label>License key
+      <input name="token" value="{{ key }}" autocomplete="off" spellcheck="false" placeholder="LK-XXXX-XXXX" required>
+    </label>
+    <button class="btn" type="submit">Activate</button>
+  </form>
+  {% if move %}
+  <form method="post" action="/settings/license/activate">
+    <input type="hidden" name="token" value="{{ key }}">
+    <input type="hidden" name="move" value="1">
+    <button class="btn quiet" type="submit">Move this license to this PC</button>
+  </form>
+  {% endif %}
+</section>
+<section class="panel">
+  <h2>Plan</h2>
+  <p class="note">Buy or change a plan on the TraKoRi site. This app does not show a price.</p>
+  <p><a class="btn" href="{{ pricing_url }}">Buy or change plan</a></p>
+  {% if claims.lic %}
+  <form method="post" action="/settings/license/remove">
+    <button class="btn quiet" type="submit">Remove license from this PC</button>
+  </form>
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

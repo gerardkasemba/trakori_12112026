@@ -201,16 +201,17 @@ def push(printer: dict[str, Any], contacts: list[dict[str, Any]], host: str,
     if _print_only(printer):
         model = str(printer.get("model") or "This printer").strip()
         raise ValueError(f"{model} has no address book. It can print, and it cannot keep scan contacts.")
-    from .copierbook import push_people
+    from .copierbook import family, push_people
     message = push_people(printer, contacts, user, password)
-    if any(_is_smb(contact) for contact in contacts):
-        message += " A network folder is sent only to a Lexmark."
+    if any(_is_smb(contact) for contact in contacts) and family(printer) not in {"kyocera", "canon", "ricoh", "hp", "xerox"}:
+        message += " A network folder is sent only to a Kyocera, a Canon, a Ricoh, an HP, or a Lexmark."
     return message
 
 
 def sync_all(db: DB, host: str, printer_ids: list[str] | None = None,
              contact_ids: list[str] | None = None, user: str | None = None,
-             password: str | None = None) -> list[dict[str, str]]:
+             password: str | None = None, one_touch: bool = False,
+             start_key: str = "") -> list[dict[str, str]]:
     from .scans import account_name, account_password, share_name
     contacts = db.contacts()
     if contact_ids is not None:
@@ -230,11 +231,18 @@ def sync_all(db: DB, host: str, printer_ids: list[str] | None = None,
             return [{"name": "Copier", "message": "Choose a copier on this host."}]
     results = []
     sent = False
+    typed_key = str(start_key or "").strip()
     for printer in printers:
         label = f"{printer['brand']} {printer['model']}".strip()
+        row = dict(printer)
+        row["one_touch"] = 1 if one_touch else 0
+        if typed_key:
+            row["one_touch_start_key"] = typed_key
+            if typed_key.isdigit():
+                db.set_one_touch_start(str(printer["id"]), typed_key)
         try:
             message = push(
-                printer, contacts, host, user, password,
+                row, contacts, host, user, password,
                 account_name(db), account_password(db), share_name(db),
             )
             if message.startswith("Sent"):
@@ -520,7 +528,7 @@ def _take_email(db: DB, name: str, email: str) -> str:
     from .scans import ensure_person_folder, unique_folder
     if db.contact_by_email(email):
         return "already"
-    named = db.contacts_named(name)
+    named = [row for row in db.contacts_named(name) if " ".join(str(row.get("full_name") or "").split()).lower() == " ".join(name.split()).lower()]
     folders = [row for row in named if str(row.get("destination") or "") == "smb"]
     if len(named) == 1 and len(folders) == 1:
         row = folders[0]
@@ -540,11 +548,26 @@ def _take_email(db: DB, name: str, email: str) -> str:
     return "added"
 
 
-def _take_folder(db: DB, name: str, host: str, path: str, user: str) -> str:
+def _take_folder(db: DB, name: str, host: str, path: str, user: str, password: str = "") -> str:
     """Add a network folder, or attach it to the one email-only person with this name."""
-    if any(_same_folder(contact, host, path) for contact in db.contacts()):
+    from .copierbook import folder_secret
+    secret = folder_secret(password)
+    existing = next((contact for contact in db.contacts() if _same_folder(contact, host, path)), None)
+    if existing is not None:
+        have_user = str(existing.get("smb_username") or "")
+        stored_secret = str(existing.get("smb_password") or "")
+        have_secret = folder_secret(stored_secret)
+        next_user = have_user or user
+        next_secret = have_secret or secret
+        if next_user != have_user or next_secret != stored_secret:
+            db.update_contact(
+                int(existing["id"]), str(existing["full_name"]), str(existing.get("email") or ""),
+                existing.get("pin_code"), destination=str(existing.get("destination") or "smb"),
+                smb_host=str(existing.get("smb_host") or host), smb_path=str(existing.get("smb_path") or path),
+                smb_username=next_user, smb_password=next_secret,
+            )
         return "already"
-    named = db.contacts_named(name)
+    named = [row for row in db.contacts_named(name) if " ".join(str(row.get("full_name") or "").split()).lower() == " ".join(name.split()).lower()]
     emails = [
         row for row in named
         if str(row.get("destination") or "email") == "email" and "@" in str(row.get("email") or "")
@@ -554,12 +577,12 @@ def _take_folder(db: DB, name: str, host: str, path: str, user: str) -> str:
         db.update_contact(
             int(row["id"]), str(row["full_name"]), str(row.get("email") or ""), row.get("pin_code"),
             destination="both", smb_host=host, smb_path=path, smb_username=user,
-            smb_password=str(row.get("smb_password") or ""),
+            smb_password=folder_secret(str(row.get("smb_password") or "")) or secret,
         )
         return "joined"
     from .scans import unique_folder
     folder = unique_folder(db, name)
-    db.add_contact(name, "", folder, None, "smb", host, path, user, "")
+    db.add_contact(name, "", folder, None, "smb", host, path, user, secret)
     return "added"
 
 
@@ -571,22 +594,35 @@ def _remember_rows(db: DB, rows: list[dict[str, str]], name: str) -> str:
     seen: set[str] = set()
     for row in rows:
         email = str(row.get("email") or "").strip()
-        if "@" not in email:
-            if str(row.get("name") or "").strip():
-                no_email += 1
-            continue
-        key = email.lower()
-        if key in seen:
-            continue
-        seen.add(key)
-        person = str(row.get("name") or "").strip() or email.split("@", 1)[0]
-        outcome = _take_email(db, person, email)
-        if outcome == "already":
-            already += 1
-        elif outcome == "joined":
-            joined += 1
-        else:
-            added += 1
+        person = str(row.get("name") or "").strip() or (email.split("@", 1)[0] if "@" in email else "")
+        host = str(row.get("smb_host") or "").strip()
+        path = str(row.get("smb_path") or "").strip()
+        kept_mail = False
+        if "@" in email:
+            key = email.lower()
+            if key not in seen:
+                seen.add(key)
+                outcome = _take_email(db, person or email.split("@", 1)[0], email)
+                if outcome == "already":
+                    already += 1
+                elif outcome == "joined":
+                    joined += 1
+                else:
+                    added += 1
+            kept_mail = True
+        if host and path and person:
+            outcome = _take_folder(
+                db, person, host, path, str(row.get("smb_username") or ""), str(row.get("smb_password") or ""),
+            )
+            if outcome == "already":
+                already += 1
+            elif outcome == "joined":
+                joined += 1
+            else:
+                added += 1
+            kept_mail = True
+        if not kept_mail and person:
+            no_email += 1
     return _pull_message(added, already, no_email, name, joined)
 
 
@@ -623,7 +659,7 @@ def _pull_lexmark(ip: str, db: DB, user: str, password: str) -> str:
         share_host, share_path, share_user = _shortcut_place(row)
         if not share_name or not share_host or not share_path:
             continue
-        outcome = _take_folder(db, share_name, share_host, share_path, share_user)
+        outcome = _take_folder(db, share_name, share_host, share_path, share_user, _shortcut_password(row))
         if outcome == "already":
             already += 1
         elif outcome == "joined":
@@ -928,6 +964,11 @@ def _shortcut_place(row: dict[str, Any]) -> tuple[str, str, str]:
         except ValueError:
             return "", "", username
     return host, path, username
+
+
+def _shortcut_password(row: dict[str, Any]) -> str:
+    from .copierbook import kept_password
+    return kept_password(_row_text(row, ("password", "secret", "smbPassword", "folderPassword")))
 
 
 def _same_folder(contact: dict[str, Any], host: str, path: str) -> bool:

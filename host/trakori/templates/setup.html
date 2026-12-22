@@ -4,14 +4,15 @@
 <section class="hero">
   <div>
     <p class="eyebrow">This computer</p>
-    <h1>Create the office sign-in</h1>
-    <p>Anyone on the network can open this address. The first sign-in closes the pages. After this, a username and password are required before the copiers, queue, users, or scans can be opened.</p>
+    <h1>Register this office</h1>
+    <p>The company name is how TraKoRi knows this office. It is not the name of this computer. After this, the username and password are required before the copiers, queue, users, or scans can be opened.</p>
   </div>
 </section>
 {% if notice %}<p class="flash {{ 'bad' if notice_bad else '' }}">{{ notice }}</p>{% endif %}
 <section class="panel">
   <form method="post" action="/setup">
     <input type="hidden" name="next" value="{{ next }}">
+    <label>Company name <input name="company" autocomplete="organization" required></label>
     <label>Username <input name="username" autocomplete="username" required></label>
     <label>Password <input name="password" type="password" autocomplete="new-password" required></label>
     <label>Password again <input name="confirm" type="password" autocomplete="new-password" required></label>

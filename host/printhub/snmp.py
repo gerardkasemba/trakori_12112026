@@ -123,6 +123,44 @@ def parse_response(data: bytes) -> dict[str, Any]:
     return result
 
 
+def get_next(host: str, oid: str, community: str = "public", port: int = 161,
+             timeout: float = 1.2) -> tuple[str | None, Any]:
+    """The next OID after this one. (None, None) when the copier does not answer."""
+    rid = random.randint(1, 0x7FFFFFFF)
+    varbind = _tlv(0x30, _oid(oid) + b"\x05\x00")
+    pdu = _tlv(0xA1, _int(rid) + _int(0) + _int(0) + _tlv(0x30, varbind))
+    packet = _tlv(0x30, _int(1) + _tlv(0x04, community.encode()) + pdu)
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.settimeout(timeout)
+        sock.sendto(packet, (host, port))
+        try:
+            data, _ = sock.recvfrom(65535)
+        except socket.timeout:
+            return None, None
+    parsed = parse_response(data)
+    if not parsed:
+        return None, None
+    key, value = next(iter(parsed.items()))
+    return key, value
+
+
+def walk(host: str, root: str, community: str = "public", port: int = 161,
+         limit: int = 16, timeout: float = 1.2) -> list[tuple[str, Any]]:
+    """Rows under one Printer-MIB column. Stops at the first OID outside that column."""
+    oid = root
+    rows: list[tuple[str, Any]] = []
+    for _ in range(limit):
+        try:
+            nxt, value = get_next(host, oid, community, port, timeout)
+        except (OSError, ValueError, IndexError, TimeoutError):
+            break
+        if not nxt or nxt == oid or not nxt.startswith(root + "."):
+            break
+        rows.append((nxt, value))
+        oid = nxt
+    return rows
+
+
 def get(host: str, oids: list[str], community: str = "public", port: int = 161,
         timeout: float = 1.5, retries: int = 1) -> dict[str, Any]:
     packet = build_get(oids, community)

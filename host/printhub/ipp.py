@@ -16,6 +16,7 @@ import ssl
 import struct
 from dataclasses import dataclass, field
 from typing import Any
+from urllib.parse import urlparse
 
 # ---- Operation IDs ---------------------------------------------------------
 OP_PRINT_JOB = 0x0002
@@ -297,7 +298,20 @@ MULTI_VALUED = {
 # ---------------------------------------------------------------------------
 # Transport
 # ---------------------------------------------------------------------------
-def post(host: str, port: int, path: str, body: bytes, tls: bool = False, timeout: float = 5.0) -> IPPResponse:
+def _redirect_target(host: str, location: str) -> tuple[int, str, bool] | None:
+    """Follow one redirect that stays on this copier. A different host is ignored."""
+    parsed = urlparse(location)
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+        return None
+    if parsed.username or parsed.password or parsed.hostname.lower() != host.lower():
+        return None
+    tls = parsed.scheme == "https"
+    port = parsed.port or (443 if tls else 80)
+    return port, parsed.path.lstrip("/"), tls
+
+
+def post(host: str, port: int, path: str, body: bytes, tls: bool = False, timeout: float = 5.0,
+         _again: bool = True) -> IPPResponse:
     path = "/" + path.lstrip("/")
     if tls:
         ctx = ssl.create_default_context()
@@ -313,6 +327,13 @@ def post(host: str, port: int, path: str, body: bytes, tls: bool = False, timeou
             "Content-Length": str(len(body)),
         })
         resp = conn.getresponse()
+        if resp.status in {301, 302, 307, 308} and _again:
+            target = _redirect_target(host, resp.getheader("Location") or "")
+            resp.read()
+            if target:
+                nxt_port, nxt_path, nxt_tls = target
+                return post(host, nxt_port, nxt_path, body, tls=nxt_tls, timeout=timeout, _again=False)
+            raise IPPError(f"HTTP {resp.status} from {host}:{port}{path}")
         data = resp.read()
         if resp.status != 200:
             raise IPPError(f"HTTP {resp.status} from {host}:{port}{path}")
@@ -438,8 +459,8 @@ def supported_job_actions(values: Any) -> dict[str, bool]:
     }
 
 
-def printer_job_actions(host: str, path: str, port: int = 631, timeout: float = 2.0) -> dict[str, bool]:
-    attrs = get_printer_attributes(host, port, path, attrs=["operations-supported"], timeout=timeout)
+def printer_job_actions(host: str, path: str, port: int = 631, timeout: float = 2.0, tls: bool = False) -> dict[str, bool]:
+    attrs = get_printer_attributes(host, port, path, tls=tls, attrs=["operations-supported"], timeout=timeout)
     return supported_job_actions(attrs.get("operations-supported"))
 
 

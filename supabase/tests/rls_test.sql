@@ -242,5 +242,50 @@ begin
   if r.ok or r.reason <> 'revoked' then raise exception 'revoked host still checks in: %', r; end if;
 end $$;
 
+-- Staff can edit a client. A technician can see copiers, and cannot change clients.
+reset role;
+insert into auth.users (id, email) values
+  ('00000000-0000-0000-0000-00000000000d', 'staff@dealer-a.test'),
+  ('00000000-0000-0000-0000-00000000000e', 'tech@dealer-a.test');
+insert into public.dealer_members (dealer_id, user_id, role) values
+  ('10000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-00000000000d', 'staff'),
+  ('10000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-00000000000e', 'technician');
+
+set role authenticated;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000d', false);
+update public.clients set business_name = 'Smith Dental Group' where id = '20000000-0000-0000-0000-00000000000a';
+do $$ begin
+  if (select business_name from public.clients where id = '20000000-0000-0000-0000-00000000000a') <> 'Smith Dental Group' then
+    raise exception 'staff could not rename a client';
+  end if;
+  begin
+    update public.clients set billing_day = 15 where id = '20000000-0000-0000-0000-00000000000a';
+    raise exception 'staff changed the billing day';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+delete from public.clients where id = '20000000-0000-0000-0000-00000000000a';
+do $$ begin
+  if (select count(*) from public.clients where id = '20000000-0000-0000-0000-00000000000a') <> 1 then
+    raise exception 'staff deleted a client';
+  end if;
+end $$;
+
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000e', false);
+do $$ begin
+  if (select count(*) from public.copiers) <> 1 then raise exception 'technician cannot see the copier'; end if;
+  begin
+    insert into public.clients (dealer_id, business_name) values ('10000000-0000-0000-0000-00000000000a', 'Tech client');
+    raise exception 'technician inserted a client';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+update public.clients set business_name = 'Stolen by tech' where id = '20000000-0000-0000-0000-00000000000a';
+do $$ begin
+  if (select business_name from public.clients where id = '20000000-0000-0000-0000-00000000000a') = 'Stolen by tech' then
+    raise exception 'technician renamed a client';
+  end if;
+end $$;
+
 reset role;
 select 'ALL CHECKS PASSED' as result;

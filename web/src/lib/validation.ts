@@ -91,7 +91,12 @@ export function formObject(form: FormData, arrays: string[] = []): Record<string
 }
 
 // What an office host may send. Sizes are capped so one PC cannot fill the database.
-const line = z.object({ text: z.string().max(400), act: z.boolean().default(false) });
+const line = z.object({
+  text: z.string().max(400),
+  act: z.boolean().default(false),
+  supply: z.string().max(60).optional(),
+  days: z.number().int().min(0).max(10000).optional(),
+});
 const short = (max: number) => z.string().max(max).default("");
 
 export const checkInSchema = z.object({
@@ -115,6 +120,8 @@ export const checkInSchema = z.object({
         share_name: short(120),
         status: short(80),
         total_pages: z.number().int().min(0).max(1e12).nullable().default(null),
+        black_pages: z.number().int().min(0).max(1e12).nullable().optional().default(null),
+        color_pages: z.number().int().min(0).max(1e12).nullable().optional().default(null),
         needs_action: z.boolean().default(false),
         in_service: short(20),
         lease_end: short(20),

@@ -1,206 +1,197 @@
 {% extends "base.html" %}
-{% block title %}Copiers · TraKoRi{% endblock %}
+{% block title %}Overview · TraKoRi{% endblock %}
 {% block content %}
 {% set seconds = status.service_uptime_seconds %}
 {% set hours = seconds // 3600 %}
 {% set minutes = (seconds % 3600) // 60 %}
-<section class="hero">
-  <div>
-    <p class="eyebrow">Localhost · this computer</p>
-    <h1>Office host</h1>
-    <p>TraKoRi runs as a Windows service on this PC, so printing continues when nobody is signed in. The tray window only opens this page. Closing it does not stop printing. The screen can turn off. This computer will not go to sleep on its own, and closing the lid leaves TraKoRi running. Shutting it off, or choosing Sleep, stops TraKoRi. Employees do not install TraKoRi. Windows computers add a printer with TraKoRi-Connect. A phone or a Mac uses the print menu. Employee computers connect to \\{{ status.host_name }}\ and the share name. On the office router, reserve {{ status.ip_address }} for this PC so the address does not change.</p>
-  </div>
-  <div class="places">
-    <div class="place">
-      <span>This PC</span>
-      <strong>http://127.0.0.1:{{ status.port }}</strong>
-    </div>
-    <div class="place">
-      {% if admin_local_only %}
-      <span>Other computers</span>
-      <strong>TraKoRi-Connect</strong>
-      {% else %}
-      <span>Other devices on the network</span>
-      <strong>http://{{ status.host_name }}:{{ status.port }}</strong>
-      {% endif %}
-    </div>
-  </div>
-  <div class="stats">
-    <div class="stat"><span>Copiers</span><b>{{ status.monitored_printers_count }}</b></div>
-    <div class="stat"><span>Print spooler</span><b>{{ "Running" if status.spooler_running else "Not running" }}</b></div>
-    <div class="stat"><span>This PC</span><b>{{ "Stays awake" if status.stay_awake else "Can sleep" }}</b></div>
-    <div class="stat"><span>Agent uptime</span><b>{% if hours %}{{ hours }}h {{ minutes }}m{% elif minutes %}{{ minutes }}m{% else %}Just started{% endif %}</b></div>
-  </div>
-</section>
-
-<section class="panel">
-  <h2>Copiers on this host</h2>
-  {% if notice %}<p class="flash">{{ notice }}</p>{% endif %}
-  {% if printers %}
-  {% if printers|length > 4 %}
-  <div class="package-tools">
-    <input id="copier-filter" type="search" placeholder="Find a copier" aria-label="Find a copier">
-    <p class="note" id="copier-count">{{ printers|length }} copiers on this host.</p>
-  </div>
+{% set scan_mail = scan_mail or {} %}
+{% set ready_count = printers | selectattr("driver_installed") | list | length %}
+{% set ns = namespace(attention=[]) %}
+{% for p in printers %}
+  {% set status_word = (p.status or "")|trim %}
+  {% set short_status = status_word|upper in ["ONLINE", "PROVISIONED", "OFFLINE", "ERROR", "SLEEPING", "PRINTING", "READY", "DISCOVERED"] or status_word|lower in ["printing", "warming up", "ready"] %}
+  {% if (p.status or "")|upper in ["OFFLINE", "ERROR"] or not p.driver_installed or p.last_error or p.address_warning or not short_status %}
+    {% set ns.attention = ns.attention + [p] %}
   {% endif %}
-  <ul class="cards" id="copier-list">
-    {% for p in printers %}
-    <li class="copier" data-find="{{ p.brand }} {{ p.model }} {{ p.ip_address }} {{ p.shared_name }}" {% if loop.index > 4 %}hidden{% endif %}>
-      <div>
-        <a href="/printers/{{ p.id }}">
-          <span class="ico-wrap"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v=52#copier"/></svg></span>
-          <span>
-            <strong>{{ p.brand }} {{ p.model }}</strong>
-            <span class="meta">{{ p.ip_address }} · {{ p.shared_name }}</span>
-            {% if not p.driver_installed %}<span class="meta missing">Driver: missing</span><span class="meta">Shared printer: not created</span>{% elif not p.queue_ready %}<span class="meta">Driver: saved on this PC{% if p.driver_name %} · {{ p.driver_name }}{% endif %}</span><span class="meta">Shared printer: not created. Create the shared printer{% if p.status == "OFFLINE" %} when it is back on the network{% endif %}</span>{% else %}<span class="meta">Driver: saved on this PC{% if p.driver_name %} · {{ p.driver_name }}{% endif %}</span><span class="meta">Shared printer: created</span>{% endif %}
-          </span>
-          <span class="pill {{ p.status_tone or p.status|lower }}">{{ p.status }}</span>
-        </a>
-        {% if not p.driver_installed and p.driver_download_url %}
-        <a class="driver-link" href="{{ p.driver_download_url }}" target="_blank" rel="noopener noreferrer">{{ p.driver_download_label }}</a>
-        {% endif %}
+{% endfor %}
+{% set attention = ns.attention %}
+<section class="w-full">
+  <div class="mb-6">
+    <h1 class="text-2xl font-bold text-ink">Overview</h1>
+    <p class="text-muted mt-1">Everything your copiers need to scan, print, and send, and what needs a look.</p>
+  </div>
+
+  <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
+    <div class="bg-surface border border-line rounded-xl p-4">
+      <div class="flex items-center justify-between">
+        <span class="text-xs font-semibold uppercase tracking-wide text-muted">Copiers</span>
+        <svg width="18" height="18" class="text-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 9V4h12v5"/><rect x="4" y="9" width="16" height="7" rx="2"/><path d="M7 16h10v4H7z"/></svg>
       </div>
-      <form method="post" action="/printers/{{ p.id }}/remove">
-        <button class="btn bad" type="submit">Remove</button>
-      </form>
-    </li>
-    {% endfor %}
-  </ul>
-  {% if printers|length > 4 %}
-  <button class="btn quiet" type="button" id="copier-more">Show all {{ printers|length }} copiers</button>
-  {% endif %}
-  {% else %}
-  <p>No copiers yet. Find them on the network.</p>
-  {% endif %}
-  <p><a class="btn" href="/discovery">Find copiers</a></p>
-</section>
-
-<section class="panel">
-  <h2>Windows driver</h2>
-  <p>Upload the driver you downloaded. An .exe, .zip, or .inf is fine. TraKoRi unpacks a setup program and keeps the driver on this PC for that brand.</p>
-  <form class="driver-upload" id="driver-upload" method="post" action="/drivers/upload" enctype="multipart/form-data">
-    <label class="drop">
-      <input type="file" name="file" accept=".exe,.msi,.zip,.inf" required>
-      <span class="drop-mark" aria-hidden="true"><svg class="ico drop-ico"><use href="/static/icons.svg?v=60#upload"/></svg></span>
-      <span class="drop-copy">
-        <strong>Choose a driver file</strong>
-        <span>Drop it here, or click to browse. .exe, .msi, .zip, or .inf.</span>
-      </span>
-      <span class="drop-file">No file chosen</span>
-    </label>
-    <div class="form-actions">
-      <button class="btn" type="submit"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v=60#upload"/></svg><span>Save driver package</span></button>
+      <div class="mt-2 text-2xl font-bold text-ink font-display">{{ printers|length }}</div>
+      <div class="mt-1 text-sm">{% if printers %}<span class="text-good font-medium">{{ ready_count }} connected</span>{% if attention %}<span class="text-muted"> · </span><span class="text-warn font-medium">{{ attention|length }} need{{ 's' if attention|length == 1 else '' }} attention</span>{% endif %}{% else %}<span class="text-muted">None on this PC yet</span>{% endif %}</div>
     </div>
-    <div class="upload-result" hidden role="alert"></div>
-  </form>
-  {% if packages %}
-  {% if packages|length > 4 %}
-  <div class="package-tools">
-    <input id="package-filter" type="search" placeholder="Find a driver" aria-label="Find a driver">
-    <p class="note" id="package-count">{{ packages|length }} drivers on this PC.</p>
+    <div class="bg-surface border border-line rounded-xl p-4">
+      <div class="flex items-center justify-between">
+        <span class="text-xs font-semibold uppercase tracking-wide text-muted">Scan to email</span>
+        <svg width="18" height="18" class="text-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 7 8 6 8-6"/></svg>
+      </div>
+      <div class="mt-2 text-2xl font-bold text-ink font-display">{% if scan_mail.fromAddress or scan_mail.managedAddress %}Active{% else %}Closed relay{% endif %}</div>
+      <div class="mt-1 text-sm text-muted">{% if scan_mail.fromAddress or scan_mail.managedAddress %}{{ scan_mail.fromAddress or scan_mail.managedAddress }}{% else %}Port {{ scan_port }}{% endif %}</div>
+    </div>
+    <div class="bg-surface border border-line rounded-xl p-4">
+      <div class="flex items-center justify-between">
+        <span class="text-xs font-semibold uppercase tracking-wide text-muted">Address book</span>
+        <svg width="18" height="18" class="text-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 4h13v16H5z"/><circle cx="12" cy="10" r="2"/><path d="M9.5 15c.5-1.5 4.5-1.5 5 0"/></svg>
+      </div>
+      <div class="mt-2 text-2xl font-bold text-ink font-display">{{ contact_count }}</div>
+      <div class="mt-1 text-sm text-muted">contact{{ "" if contact_count == 1 else "s" }}{% if printers %} · on this PC{% endif %}</div>
+    </div>
+    <div class="bg-surface border border-line rounded-xl p-4">
+      <div class="flex items-center justify-between">
+        <span class="text-xs font-semibold uppercase tracking-wide text-muted">Drivers</span>
+        <svg width="18" height="18" class="text-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3v12"/><path d="m8 11 4 4 4-4"/><path d="M5 21h14"/></svg>
+      </div>
+      <div class="mt-2 text-2xl font-bold text-ink font-display">{{ packages|length }}</div>
+      <div class="mt-1 text-sm text-muted">saved on this PC</div>
+    </div>
   </div>
-  {% endif %}
-  <ul class="package-list" id="package-list">
-    {% for package in packages %}
-    <li data-find="{{ package.label }} {{ package.brand }}" {% if loop.index > 4 %}hidden{% endif %}>
-      <span class="package-name">
-        <span class="driver-mark" aria-hidden="true"><svg class="ico"><use href="/static/icons.svg?v=61#driver"/></svg></span>
-        <span class="package-id">
-          <strong>{{ package.label }}</strong>
-          {% if package.brand %}<span class="meta">{{ package.brand }}</span>{% endif %}
-        </span>
-      </span>
-      <form method="post" action="/drivers/package/remove">
-        <input type="hidden" name="package" value="{{ package.id }}">
-        <button class="btn bad" type="submit">Remove</button>
-      </form>
-    </li>
-    {% endfor %}
-  </ul>
-  {% if packages|length > 4 %}
-  <button class="btn quiet" type="button" id="package-more">Show all {{ packages|length }} drivers</button>
-  {% endif %}
-  {% endif %}
-</section>
 
-{% if events %}
-<section class="panel">
-  <div class="panel-head">
-    <h2>Activity</h2>
-    <a href="/activity">All activity{% if event_total > events|length %} · {{ event_total }}{% endif %}</a>
+  <div class="flex items-start gap-3 bg-warn-bg border border-line border-l-4 border-l-warn rounded-xl p-4 mb-6" data-attention-banner {% if not attention %}hidden{% endif %}>
+    <svg width="20" height="20" class="text-warn shrink-0 mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 9v4m0 4h.01M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/></svg>
+    <div class="min-w-0 flex-1">
+      <div class="text-sm font-semibold text-ink" data-attention-title>{% if attention %}{{ attention[0].brand }} {{ attention[0].model }} needs a look{% endif %}</div>
+      <div class="text-sm text-muted mt-0.5" data-attention-text>{% if attention %}{% if not attention[0].driver_installed %}Printing and scanning need the driver saved on this PC.{% elif attention[0].last_error or attention[0].address_warning %}Open this copier to see the warning or error.{% else %}This copier is {{ attention[0].status|lower }}. Open it to see what TraKoRi found.{% endif %}{% endif %}</div>
+    </div>
+    <a href="{% if attention %}/printers/{{ attention[0].id }}{% else %}/copiers{% endif %}" class="shrink-0 inline-flex items-center gap-1.5 rounded-lg bg-warn text-white px-3 py-1.5 text-sm font-semibold hover:opacity-90" data-attention-link>Repair</a>
   </div>
-  <ul class="activity">
-    {% for e in events %}
-    <li class="{{ 'error' if e.level == 'error' else '' }}">
-      <time>{{ e.when }}</time>
-      {% if e.long %}
-      <details>
-        <summary>{{ e.preview }}</summary>
-        <p>{{ e.message }}</p>
-      </details>
-      {% else %}
-      <span class="msg">{{ e.message }}</span>
+
+  <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+    <div class="lg:col-span-2" id="copiers">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="text-base font-semibold text-ink">Your copiers</h2>
+        <a href="/copiers" class="text-sm text-accent font-medium hover:underline">View all</a>
+      </div>
+      {% if notice %}<p class="flash">{{ notice }}</p>{% endif %}
+      {% if printers %}
+      {% if printers|length > 4 %}
+      <div class="package-tools mb-3">
+        <input id="copier-filter" type="search" placeholder="Find a copier" aria-label="Find a copier">
+        <p class="note" id="copier-count">{{ printers|length }} copiers on this host.</p>
+      </div>
       {% endif %}
-    </li>
-    {% endfor %}
-  </ul>
+      <div class="bg-surface border border-line rounded-xl divide-y divide-line" id="copier-list">
+        {% for p in printers %}
+        {% set status_word = (p.status or "")|trim %}
+        {% set short_status = status_word|upper in ["ONLINE", "PROVISIONED", "OFFLINE", "ERROR", "SLEEPING", "PRINTING", "READY", "DISCOVERED"] or status_word|lower in ["printing", "warming up", "ready"] %}
+        {% set fault = p.last_error or p.address_warning or ("" if short_status else status_word) %}
+        {% if not fault and status_word|upper == "OFFLINE" %}{% set fault = "This copier cannot be reached right now." %}{% endif %}
+        {% if not fault and not p.driver_installed %}{% set fault = "The driver is not saved on this PC." %}{% endif %}
+        {% set needs = (p.status or "")|upper in ["OFFLINE", "ERROR"] or not p.driver_installed or not short_status or fault %}
+        <div class="copier-line flex items-center gap-4 px-4 py-3" data-find="{{ p.brand }} {{ p.model }} {{ p.ip_address }} {{ p.shared_name }}" data-copier-line="{{ p.id }}" {% if loop.index > 4 %}hidden{% endif %}>
+          <div class="w-9 h-9 rounded-lg bg-raised border border-line grid place-items-center text-muted shrink-0">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M6 9V4h12v5"/><rect x="4" y="9" width="16" height="7" rx="2"/><path d="M7 16h10v4H7z"/></svg>
+          </div>
+          <a href="/printers/{{ p.id }}" class="min-w-0 flex-1">
+            <div class="text-sm font-medium text-ink truncate">{{ p.brand }} {{ p.model }}</div>
+            <div class="text-xs text-muted">{{ p.shared_name }} · {{ p.ip_address }}</div>
+          </a>
+          <span class="copier-state inline-flex items-center gap-1.5" data-copier-state="{{ p.id }}">
+            {% if needs %}
+            <span class="inline-flex items-center gap-1.5 rounded-full bg-warn-bg text-warn px-2 py-0.5 text-[11px] font-semibold"><span class="w-1.5 h-1.5 rounded-full bg-warn"></span>Needs attention</span>
+            {% else %}
+            <span class="inline-flex items-center gap-1.5 rounded-full bg-good-bg text-good px-2 py-0.5 text-[11px] font-semibold"><span class="w-1.5 h-1.5 rounded-full bg-good"></span>Connected</span>
+            {% endif %}
+          </span>
+          <span class="copier-fault tip" data-copier-fault="{{ p.id }}" {% if not fault %}hidden{% endif %}>
+            <span class="copier-fault-mark" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 9v4m0 4h.01M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/></svg>
+            </span>
+            <button class="tip-btn copier-info" type="button" aria-expanded="false" aria-label="Show the copier message">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="8"/><path d="M12 11v5M12 8h.01"/></svg>
+            </button>
+            <span class="tip-bubble" data-copier-note="{{ p.id }}" data-held="{{ fault }}" hidden>{{ fault }}</span>
+          </span>
+          <span class="sr-only" data-copier-status="{{ p.id }}">{{ p.status }}</span>
+        </div>
+        {% endfor %}
+      </div>
+      {% if printers|length > 4 %}
+      <button class="btn quiet mt-3" type="button" id="copier-more">Show all {{ printers|length }} copiers</button>
+      {% endif %}
+      {% else %}
+      <div class="bg-surface border border-line rounded-xl p-8 text-center">
+        <p class="text-ink font-medium">No copiers yet</p>
+        <p class="text-sm text-muted mt-1">Find them on the network.</p>
+        <a href="/discovery" class="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-accent text-accent-ink px-3 py-2 text-sm font-semibold hover:bg-accent-dark">Find copiers</a>
+      </div>
+      {% endif %}
+    </div>
+
+    <div class="space-y-6">
+      <div class="bg-surface border border-line rounded-xl p-4">
+        <div class="flex items-center justify-between">
+          <h2 class="text-base font-semibold text-ink">Scan to email</h2>
+          <span class="inline-flex items-center gap-1.5 rounded-full bg-good-bg text-good px-2 py-0.5 text-[11px] font-semibold"><span class="w-1.5 h-1.5 rounded-full bg-good"></span>{% if scan_mail.fromAddress or scan_mail.managedAddress %}Active{% else %}Ready{% endif %}</span>
+        </div>
+        <p class="text-sm text-muted mt-2">Closed relay sends the scan to this PC on port {{ scan_port }}. TraKoRi saves it and emails it{% if scan_mail.fromAddress or scan_mail.managedAddress %} as <span class="text-ink font-medium">{{ scan_mail.fromAddress or scan_mail.managedAddress }}</span>{% endif %}.</p>
+        <a href="/scans" class="mt-4 w-full inline-flex items-center justify-center gap-2 rounded-lg border border-line bg-raised text-ink px-3 py-2 text-sm font-semibold hover:border-accent">Open scan to email</a>
+      </div>
+
+      <div class="bg-surface border border-line rounded-xl p-4">
+        <h2 class="text-base font-semibold text-ink mb-3">Quick actions</h2>
+        <div class="grid grid-cols-2 gap-2">
+          <a href="/discovery" class="flex flex-col items-start gap-2 rounded-lg border border-line p-3 text-left hover:border-accent">
+            <svg width="18" height="18" class="text-accent" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 5v14M5 12h14"/></svg>
+            <span class="text-sm font-medium text-ink leading-tight">Add a copier</span>
+          </a>
+          <a href="/address-book" class="flex flex-col items-start gap-2 rounded-lg border border-line p-3 text-left hover:border-accent">
+            <svg width="18" height="18" class="text-accent" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 3v12"/><path d="m8 11 4 4 4-4"/><path d="M5 21h14"/></svg>
+            <span class="text-sm font-medium text-ink leading-tight">Push address book</span>
+          </a>
+          <a href="/drivers" class="flex flex-col items-start gap-2 rounded-lg border border-line p-3 text-left hover:border-accent">
+            <svg width="18" height="18" class="text-accent" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 9h6v6H9z"/></svg>
+            <span class="text-sm font-medium text-ink leading-tight">Install a driver</span>
+          </a>
+          <a href="/scans" class="flex flex-col items-start gap-2 rounded-lg border border-line p-3 text-left hover:border-accent">
+            <svg width="18" height="18" class="text-accent" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 7 8 6 8-6"/></svg>
+            <span class="text-sm font-medium text-ink leading-tight">Set up scan to email</span>
+          </a>
+        </div>
+      </div>
+
+      {% if events %}
+      <div class="bg-surface border border-line rounded-xl p-4">
+        <h2 class="text-base font-semibold text-ink mb-3">Recent activity</h2>
+        <ul class="space-y-3 text-sm">
+          {% for e in events[:4] %}
+          <li class="flex gap-3">
+            <span class="mt-1.5 w-1.5 h-1.5 rounded-full bg-accent shrink-0"></span>
+            <div class="min-w-0"><div class="text-ink">{{ e.preview or e.message }}</div><div class="text-xs text-muted mt-0.5">{{ e.when }}</div></div>
+          </li>
+          {% endfor %}
+        </ul>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+
+  <section class="panel host-note mt-6">
+    <h2>This PC</h2>
+    <p>TraKoRi runs as a Windows service on this PC, so printing continues when nobody is signed in. This computer stays awake while TraKoRi is running.{% if hours %} Host uptime is {{ hours }}h {{ minutes }}m.{% elif minutes %} Host uptime is {{ minutes }}m.{% else %} The host just started.{% endif %}</p>
+    {% if admin_local_only %}
+    <p>Other computers add a printer with TraKoRi-Connect.</p>
+    {% else %}
+    <p>Other devices open <strong>http://{{ status.host_name }}:{{ status.port }}</strong>.</p>
+    {% endif %}
+  </section>
 </section>
-{% endif %}
 <script>
 (function () {
-  const form = document.getElementById("driver-upload");
-  if (!form) return;
-  const input = form.querySelector("input[type=file]");
-  const zone = form.querySelector(".drop");
-  const chosen = form.querySelector(".drop-file");
-  const result = form.querySelector(".upload-result");
-  const button = form.querySelector("button[type=submit]");
-  const label = button.querySelector("span");
-  function showFile() {
-    const file = input.files && input.files[0];
-    chosen.textContent = file ? file.name : "No file chosen";
-    zone.classList.toggle("has-file", !!file);
-    if (file && result) result.hidden = true;
-  }
-  input.addEventListener("change", showFile);
-  input.addEventListener("dragenter", () => zone.classList.add("over"));
-  input.addEventListener("dragover", () => zone.classList.add("over"));
-  input.addEventListener("dragleave", () => zone.classList.remove("over"));
-  input.addEventListener("drop", () => zone.classList.remove("over"));
-  const packageList = document.getElementById("package-list");
-  const packageMore = document.getElementById("package-more");
-  const packageFilter = document.getElementById("package-filter");
-  if (packageList) {
-    const rows = [...packageList.querySelectorAll("li")];
-    let open = false;
-    function paintPackages() {
-      const query = (packageFilter && packageFilter.value || "").trim().toLowerCase();
-      let shown = 0;
-      rows.forEach((row, index) => {
-        const match = !query || (row.dataset.find || "").toLowerCase().includes(query);
-        const keep = match && (open || query || index < 4);
-        row.hidden = !keep;
-        if (keep) shown += 1;
-      });
-      const count = document.getElementById("package-count");
-      if (count) {
-        count.textContent = query
-          ? (shown ? shown + " matching" : "No driver matches that.")
-          : rows.length + " drivers on this PC.";
-      }
-      if (packageMore) {
-        packageMore.hidden = !!query;
-        packageMore.textContent = open ? "Show fewer" : "Show all " + rows.length + " drivers";
-      }
-    }
-    packageFilter?.addEventListener("input", paintPackages);
-    packageMore?.addEventListener("click", () => { open = !open; paintPackages(); });
-  }
   const copierList = document.getElementById("copier-list");
   const copierMore = document.getElementById("copier-more");
   const copierFilter = document.getElementById("copier-filter");
   if (copierList) {
-    const rows = [...copierList.querySelectorAll("li")];
+    const rows = [...copierList.querySelectorAll(".copier-line")];
     let open = false;
     function paintCopiers() {
       const query = (copierFilter && copierFilter.value || "").trim().toLowerCase();
@@ -225,49 +216,84 @@
     copierFilter?.addEventListener("input", paintCopiers);
     copierMore?.addEventListener("click", () => { open = !open; paintCopiers(); });
   }
-  function badge(kind) {
-    const mark = kind === "ok"
-      ? '<path class="mark" d="M15 27l7 7 15-16"/>'
-      : '<path class="mark" d="M18 18l16 16M34 18L18 34"/>';
-    return '<div class="result ' + kind + '"><div class="result-badge"><svg class="result-draw" viewBox="0 0 52 52" aria-hidden="true"><circle class="ring" cx="26" cy="26" r="24" fill="none" stroke="currentColor" stroke-width="2.5"/><g fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">' + mark + '</g></svg></div><div><strong class="result-message"></strong></div></div>';
+  function shortStatus(word) {
+    return /^(online|offline|sleeping|error|provisioned|printing|ready|discovered|warming up)$/i.test(word || "");
   }
-  form.addEventListener("submit", async (event) => {
-    if (!window.fetch || !input.files || !input.files.length) return;
-    event.preventDefault();
-    form.classList.add("saving");
-    button.disabled = true;
-    label.textContent = "Saving the driver…";
-    if (result) result.hidden = true;
-    try {
-      const response = await fetch(form.action, { method: "POST", body: new FormData(form) });
-      const html = await response.text();
-      if (!response.ok) {
-        const doc = new DOMParser().parseFromString(html, "text/html");
-        const message = (doc.querySelector(".result-message") || {}).textContent || "That driver could not be saved.";
-        result.innerHTML = badge("bad");
-        result.querySelector(".result-message").textContent = message.trim();
-        result.hidden = false;
-        form.classList.remove("saving");
-        button.disabled = false;
-        label.textContent = "Save driver package";
-        return;
-      }
-      result.innerHTML = badge("ok");
-      result.querySelector(".result-message").textContent = "Saved. The driver is on this PC.";
-      result.hidden = false;
-      window.setTimeout(() => {
-        document.open();
-        document.write(html);
-        document.close();
-      }, 900);
-    } catch (error) {
-      result.innerHTML = badge("bad");
-      result.querySelector(".result-message").textContent = "That driver could not be saved. Try again.";
-      result.hidden = false;
-      form.classList.remove("saving");
-      button.disabled = false;
-      label.textContent = "Save driver package";
+  function paintFault(row) {
+    if (!row) return;
+    const fault = document.querySelector('[data-copier-fault="' + row.id + '"]');
+    const note = document.querySelector('[data-copier-note="' + row.id + '"]');
+    const state = document.querySelector('[data-copier-state="' + row.id + '"]');
+    if (!fault || !note || !state) return;
+    const held = note.getAttribute("data-held") || "";
+    const message = row.note || (shortStatus(row.status)
+      ? (String(row.status).toUpperCase() === "OFFLINE" ? "This copier cannot be reached right now." : held)
+      : (row.status || held));
+    const bad = Boolean(row.attention) || Boolean(message) || ["error", "offline"].indexOf(String(row.tone || "").toLowerCase()) >= 0;
+    fault.hidden = !bad;
+    if (message) {
+      note.textContent = message;
+      note.setAttribute("data-held", message);
+    } else if (!bad) {
+      note.textContent = "";
+      note.setAttribute("data-held", "");
     }
+    state.innerHTML = bad
+      ? '<span class="inline-flex items-center gap-1.5 rounded-full bg-warn-bg text-warn px-2 py-0.5 text-[11px] font-semibold"><span class="w-1.5 h-1.5 rounded-full bg-warn"></span>Needs attention</span>'
+      : '<span class="inline-flex items-center gap-1.5 rounded-full bg-good-bg text-good px-2 py-0.5 text-[11px] font-semibold"><span class="w-1.5 h-1.5 rounded-full bg-good"></span>Connected</span>';
+  }
+  function paintBanner(body) {
+    const banner = document.querySelector("[data-attention-banner]");
+    if (!banner || !body || !body.copiers) return;
+    const first = body.copiers.find((row) => row.attention);
+    banner.hidden = !first;
+    if (!first) return;
+    const title = banner.querySelector("[data-attention-title]");
+    const text = banner.querySelector("[data-attention-text]");
+    const link = banner.querySelector("[data-attention-link]");
+    if (title) title.textContent = (first.brand + " " + first.model).trim() + " needs a look";
+    if (text) {
+      text.textContent = !first.driver_installed
+        ? "Printing and scanning need the driver saved on this PC."
+        : (first.last_error || first.address_warning)
+          ? "Open this copier to see the warning or error."
+          : "This copier is " + String(first.status || "").toLowerCase() + ". Open it to see what TraKoRi found.";
+    }
+    if (link) link.setAttribute("href", "/printers/" + first.id);
+  }
+  document.addEventListener("trakori-copier-status", (event) => {
+    const body = event.detail || {};
+    if (body.copiers) body.copiers.forEach(paintFault);
+    paintBanner(body);
+  });
+  document.querySelectorAll(".copier-fault").forEach((tip) => {
+    const button = tip.querySelector(".tip-btn");
+    const bubble = tip.querySelector(".tip-bubble");
+    if (!button || !bubble) return;
+    let pinned = false;
+    function show() { if (bubble.textContent.trim()) bubble.hidden = false; }
+    function hide() { if (!pinned) bubble.hidden = true; }
+    button.addEventListener("pointerenter", show);
+    button.addEventListener("pointerleave", hide);
+    button.addEventListener("focus", show);
+    button.addEventListener("blur", () => setTimeout(hide, 0));
+    button.addEventListener("click", () => {
+      pinned = !pinned;
+      button.setAttribute("aria-expanded", pinned ? "true" : "false");
+      bubble.hidden = !pinned;
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape" || bubble.hidden) return;
+      pinned = false;
+      button.setAttribute("aria-expanded", "false");
+      bubble.hidden = true;
+    });
+    document.addEventListener("pointerdown", (event) => {
+      if (tip.contains(event.target)) return;
+      pinned = false;
+      button.setAttribute("aria-expanded", "false");
+      bubble.hidden = true;
+    });
   });
 })();
 </script>

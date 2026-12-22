@@ -5,7 +5,7 @@
 <section class="panel" data-copier="{{ copier.id }}">
   <div class="queue-head">
     <h2>{{ copier.name }}</h2>
-    {% if copier.status %}<span class="pill {{ copier.status_tone }}">{{ copier.status }}</span>{% elif copier.offline %}<span class="pill offline">OFFLINE</span>{% endif %}
+    {% if copier.status %}<span class="pill {{ copier.status_tone }}" data-copier-status="{{ copier.id }}">{{ copier.status }}</span>{% elif copier.offline %}<span class="pill offline" data-copier-status="{{ copier.id }}">OFFLINE</span>{% endif %}
     {% if copier.ip %}<span class="status">{{ copier.ip }}</span>{% endif %}
   </div>
   {% if copier.note %}<p class="note">{{ copier.note }}</p>{% endif %}
@@ -31,17 +31,15 @@
   </div>
   {% endif %}
 
-  <div class="job-tabs" data-job-tabs data-copier="{{ copier.id }}">
-    <div class="tab-row" role="tablist">
-      <button type="button" class="tab on" role="tab" aria-selected="true" data-tab="ongoing">Ongoing <span class="count">{{ copier.ongoing|length }}</span></button>
-      <button type="button" class="tab" role="tab" aria-selected="false" data-tab="history">History <span class="count">{{ copier.history|length }}</span></button>
-    </div>
-    <div class="tab-panel" role="tabpanel" data-panel="ongoing">
-      <table class="jobs">
+  <div class="paged">
+  <p class="note">Long lists show 15 at a time.</p>
+  <div class="job-block">
+    <h3 data-tab="ongoing">Ongoing jobs <span class="count">{{ copier.ongoing|length }}</span></h3>
+      <table class="paged jobs">
         <thead>
           <tr><th>Waiting in</th><th>User</th><th>Document</th><th>Status</th><th>Priority</th><th>Actions</th></tr>
         </thead>
-        <tbody class="paged">
+        <tbody>
           {% for job in copier.ongoing %}
           <tr>
             <td data-label="Waiting in">{{ job.place }}</td>
@@ -132,13 +130,14 @@
           {% endfor %}
         </tbody>
       </table>
-    </div>
-    <div class="tab-panel" role="tabpanel" data-panel="history" hidden>
-      <table class="jobs">
+  </div>
+  <div class="job-block">
+    <h3 data-tab="history">Print history <span class="count">{{ copier.history|length }}</span></h3>
+      <table class="paged jobs">
         <thead>
           <tr><th>Waiting in</th><th>User</th><th>Document</th><th>Status</th><th>When</th></tr>
         </thead>
-        <tbody class="paged">
+        <tbody>
           {% for job in copier.history %}
           <tr>
             <td data-label="Waiting in">{{ job.place }}</td>
@@ -155,7 +154,7 @@
           {% endfor %}
         </tbody>
       </table>
-    </div>
+  </div>
   </div>
 </section>
 {% endfor %}

@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { issueAccessCode } from "@/lib/access-codes";
 import { requireDealer } from "@/lib/dealer";
+import { canEditClients } from "@/lib/roles";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { clientSchema, fieldErrors, formObject, type FieldErrors } from "@/lib/validation";
@@ -27,8 +28,9 @@ async function ownClient(clientId: string) {
 }
 
 export async function createClientAction(_prev: ClientFormState, form: FormData): Promise<ClientFormState> {
-  const { dealer } = await requireDealer();
+  const { dealer, role } = await requireDealer();
   const values = formObject(form);
+  if (!canEditClients(role)) return { message: "Technicians work alerts and service. They cannot add clients.", values };
   if (dealer.status !== "active") return { message: NOT_ACTIVE, values };
 
   const parsed = clientSchema.safeParse(values);
@@ -59,8 +61,9 @@ export async function createClientAction(_prev: ClientFormState, form: FormData)
 }
 
 export async function updateClientAction(clientId: string, _prev: ClientFormState, form: FormData): Promise<ClientFormState> {
-  const { dealer } = await requireDealer();
+  const { dealer, role } = await requireDealer();
   const values = formObject(form);
+  if (!canEditClients(role)) return { message: "Technicians work alerts and service. They cannot edit clients.", values };
   if (dealer.status !== "active") return { message: NOT_ACTIVE, values };
 
   const parsed = clientSchema.safeParse(values);

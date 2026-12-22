@@ -74,9 +74,12 @@ export async function joinAsDealer(_prev: JoinState, form: FormData): Promise<Jo
     console.error("dealer insert failed", dealerError);
     return { message: "The dealer account could not be saved. Nothing was created. Try again.", values };
   }
-  const { error: memberError } = await admin
+  let { error: memberError } = await admin
     .from("dealer_members")
-    .insert({ dealer_id: dealer.id, user_id: user.id, role: "owner" });
+    .insert({ dealer_id: dealer.id, user_id: user.id, role: "owner", email: input.email.toLowerCase() });
+  if (memberError && /email|column|schema cache/i.test(memberError.message ?? "")) {
+    memberError = (await admin.from("dealer_members").insert({ dealer_id: dealer.id, user_id: user.id, role: "owner" })).error;
+  }
   if (memberError) {
     await admin.from("dealers").delete().eq("id", dealer.id);
     await admin.auth.admin.deleteUser(user.id);

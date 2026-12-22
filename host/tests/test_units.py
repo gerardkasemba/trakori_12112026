@@ -747,9 +747,32 @@ class MonitorReadingTests(unittest.TestCase):
         self.assertEqual(sensors_from({"in_name.1": "Tray 1"}), [])
 
     def test_a_second_counter_is_not_called_color(self):
-        from trakori.monitor import meters_from
+        from trakori.monitor import meters_from, split_pages
         rows = meters_from({"life.1": 10, "life.2": 4})
         self.assertEqual([row["label"] for row in rows], ["Total", "Counter 2"])
+        self.assertEqual(split_pages(rows), (None, None))
+
+    def test_named_colorant_splits_black_and_color(self):
+        from trakori.monitor import meters_from, split_pages
+        rows = meters_from({"life.1": 1000, "colorant.1": "black", "life.2": 250, "colorant.2": "color"})
+        self.assertEqual([row["label"] for row in rows], ["Black", "Color"])
+        self.assertEqual(split_pages([{"label": "Total", "pages": 1000}, *rows]), (1000, 250))
+
+    def test_one_counter_is_the_total_even_when_a_toner_color_is_named(self):
+        from trakori.monitor import meters_from, paper_from, supply_rows_from
+        rows = meters_from({"life.1": 103, "colorant.1": "cyan"})
+        self.assertEqual(rows, [{"label": "Total", "pages": 103}])
+        paper = paper_from({"in_desc.1": "MP Tray", "in_level.1": 0, "in_max.1": 150})
+        self.assertEqual(paper[0]["name"], "MP Tray")
+        self.assertEqual(paper[0]["label"], "Empty")
+        toner = supply_rows_from({
+            "supply_name.1": "TK-8467C", "supply_level.1": 19600, "supply_max.1": 20000,
+            "supply_name.2": "Waste Toner Box", "supply_level.2": -3, "supply_max.2": -2,
+        })
+        self.assertEqual(toner[0]["label"], "Cyan")
+        self.assertEqual(toner[0]["percent"], 98)
+        self.assertEqual(toner[1]["note"], "Some left")
+        self.assertIsNone(toner[1]["percent"])
 
 
 class PredictionTests(unittest.TestCase):
@@ -828,16 +851,69 @@ class AgentBackgroundTests(unittest.TestCase):
 
         self.assertTrue(claim_agent("Local\\TraKoRiAgentUnit"))
         self.assertFalse(claim_agent("Local\\TraKoRiAgentUnit"))
-        root = agent_window("http://127.0.0.1:8080", tray=True, start_hidden=True, run=False)
+        from trakori.window import _local_page, _status_line
+        self.assertEqual(_local_page("http://192.168.1.20:8080"), "http://127.0.0.1:8080")
+        self.assertEqual(
+            _status_line({"stay_awake": True, "spooler_running": True, "monitored_printers_count": 2}),
+            "Stays awake. The print spooler is running. 2 copiers.",
+        )
+        self.assertEqual(_status_line(None), "TraKoRi is not answering on this PC yet.")
+        root = agent_window("http://192.168.1.20:8080", tray=True, start_hidden=True, run=False)
         try:
             self.assertIsInstance(root, tk.Tk)
             self.assertEqual(root.state(), "withdrawn")
             labels = [child.cget("text") for child in root.winfo_children() if isinstance(child, tk.Label)]
-            self.assertIn("Closing this window leaves TraKoRi by the clock. It does not stop printing.", labels)
+            values = []
+            for child in root.winfo_children():
+                if isinstance(child, tk.Label):
+                    name = str(child.cget("textvariable") or "")
+                    if name:
+                        values.append(root.getvar(name))
+            self.assertIn("http://127.0.0.1:8080", values)
+            self.assertNotIn("http://192.168.1.20:8080", values)
+            self.assertIn("Closing this window leaves TraKoRi in the hidden icons. It does not stop printing.", labels)
             buttons = [child.cget("text") for frame in root.winfo_children() if isinstance(frame, tk.Frame) for child in frame.winfo_children()]
             self.assertEqual(buttons, ["Open", "Refresh", "Close"])
             root.deiconify()
             root.update()
+            import ctypes
+            from ctypes import wintypes
+            user32 = ctypes.WinDLL("user32", use_last_error=True)
+            user32.GetParent.argtypes = [wintypes.HWND]
+            user32.GetParent.restype = wintypes.HWND
+            user32.GetWindowLongPtrW.argtypes = [wintypes.HWND, ctypes.c_int]
+            user32.GetWindowLongPtrW.restype = ctypes.c_ssize_t
+            hwnd = user32.GetParent(wintypes.HWND(root.winfo_id())) or wintypes.HWND(root.winfo_id())
+            style = user32.GetWindowLongPtrW(hwnd, -20)
+            self.assertTrue(style & 0x80)
+            self.assertFalse(style & 0x00040000)
+            limit = root.winfo_width()
+            self.assertGreaterEqual(limit, root.winfo_reqwidth())
+            for child in root.winfo_children():
+                if isinstance(child, (tk.Label, tk.Frame)):
+                    self.assertLessEqual(child.winfo_reqwidth(), limit)
+                    self.assertGreaterEqual(child.winfo_x(), 0)
+            from unittest.mock import patch
+            with patch("trakori.window.webbrowser.open") as opened, patch("trakori.window._read_status", return_value="Stays awake. The print spooler is running. 2 copiers."):
+                for frame in root.winfo_children():
+                    if isinstance(frame, tk.Frame):
+                        for child in frame.winfo_children():
+                            if isinstance(child, tk.Button) and child.cget("text") == "Refresh":
+                                child.invoke()
+                opened.assert_not_called()
+                variables = []
+                for child in root.winfo_children():
+                    if isinstance(child, tk.Label):
+                        name = str(child.cget("textvariable") or "")
+                        if name:
+                            variables.append(root.getvar(name))
+                self.assertIn("Stays awake. The print spooler is running. 2 copiers.", variables)
+                for frame in root.winfo_children():
+                    if isinstance(frame, tk.Frame):
+                        for child in frame.winfo_children():
+                            if isinstance(child, tk.Button) and child.cget("text") == "Open":
+                                child.invoke()
+                opened.assert_called_once_with("http://127.0.0.1:8080")
             for frame in root.winfo_children():
                 if isinstance(frame, tk.Frame):
                     for child in frame.winfo_children():
@@ -856,6 +932,12 @@ class AgentBackgroundTests(unittest.TestCase):
             hwnd = user32.GetParent(child) or child
             message = user32.RegisterWindowMessageW("TraKoRi.ShowAgent")
             user32.SendMessageW(hwnd, message, 0, 0)
+            root.update()
+            self.assertEqual(root.state(), "normal")
+            root.withdraw()
+            root.update()
+            self.assertEqual(root.state(), "withdrawn")
+            user32.SendMessageW(hwnd, 0x8001, 0, 0x0400)
             root.update()
             self.assertEqual(root.state(), "normal")
         finally:
@@ -933,6 +1015,34 @@ class AgentIconTests(unittest.TestCase):
             self.assertEqual(f"#{(pixel >> 16) & 255:02X}{(pixel >> 8) & 255:02X}{pixel & 255:02X}", "#3D5A2C")
         finally:
             root.destroy()
+
+
+class HostDownloadTests(unittest.TestCase):
+    def test_the_office_download_shows_the_installer_only(self):
+        import io
+        import zipfile
+        from hostsetup.pack import zip_bytes
+        from hostsetup.pack import _host_pkg, application_archive
+        pkg = _host_pkg(application_archive(), b"wheels")
+        raw = zip_bytes(pkg)
+        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+            names = archive.namelist()
+            packed = archive.read("TraKoRi-Host.pkg")
+        self.assertEqual(names, ["TraKoRi-Host.pkg", "TraKoRi-Host.sh"])
+        self.assertFalse(any(name.endswith(".py") for name in names))
+        self.assertTrue(packed.startswith(b"xar!"))
+        self.assertIn(b'install-location="/Library/Application Support/TraKoRi"', packed)
+        self.assertIn(b"Wheels.tgz", packed)
+        from trakori.macconnect import _cpio_odc
+        blob = _cpio_odc([("./Wheels.tgz", b"x" * 300000, 0o100644)])
+        self.assertEqual(blob[0:6], b"070707")
+        self.assertEqual(blob.find(b"./Wheels.tgz"), 76)
+        from hostsetup.pack import _postinstall
+        script = _postinstall()
+        self.assertIn("--no-index", script)
+        self.assertIn("arm64", script)
+        self.assertNotIn("pip install --upgrade", script)
+        self.assertNotIn("pip install -r", script)
 
 
 if __name__ == "__main__":

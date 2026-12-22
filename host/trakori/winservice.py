@@ -88,16 +88,18 @@ def run() -> int:
 
 
 def _serve(server_box: dict[str, object], report) -> None:  # noqa: ANN001
+    # A Windows service has no console. Uvicorn asks stdout if it is a terminal.
+    # Tell Windows the service is running before the app loads, so setup does not wait on that.
+    _ensure_stdio()
+    report(_RUNNING, _ACCEPT_STOP, 0)
     import uvicorn
 
     from .config import port
     from .web import create_app
 
-    _ensure_stdio()
     config = uvicorn.Config(create_app(), host="0.0.0.0", port=port(), log_level="info")
     server = uvicorn.Server(config)
     server_box["server"] = server
-    report(_RUNNING, _ACCEPT_STOP, 0)
     server.run()
 
 

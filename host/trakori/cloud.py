@@ -23,7 +23,9 @@ from .config import host_name, simulate
 
 log = logging.getLogger("trakori.cloud")
 
-DEFAULT_URL = "https://trakori.vercel.app"
+# The public site does not have these pages yet. This build talks to the site
+# running on this PC. Set the public https address before a customer installer.
+DEFAULT_URL = "http://127.0.0.1:3000"
 CHECK_IN_SECONDS = 900
 _FIRST_WAIT = 60
 _TIMEOUT = 20
@@ -134,6 +136,7 @@ def pair(db: Any, code: str) -> str:
     status, answer = _request("/api/host/pair", {"code": text, **_host_facts()})
     if status != 200 or answer.get("status") != "ok" or not answer.get("token"):
         raise CloudError(str(answer.get("message") or "TraKoRi Cloud did not accept the code. Try again."))
+    db.set_setting("office_dealer_ended", "")
     db.set_setting(TOKEN, str(answer["token"]))
     db.set_setting(CLIENT, str(answer.get("client_name") or ""))
     db.set_setting(DEALER, str(answer.get("dealer_name") or ""))
@@ -152,6 +155,8 @@ def pair(db: Any, code: str) -> str:
 
 
 def _forget(db: Any) -> None:
+    if db.setting(TOKEN, ""):
+        db.set_setting("office_dealer_ended", time.strftime("%Y-%m-%d"))
     for key in (TOKEN, CLIENT, DEALER, PAIRED_AT, LAST_OK, LAST_COUNT, LIMIT):
         db.set_setting(key, "")
 
@@ -185,13 +190,35 @@ def _total(meters: list[dict[str, Any]]) -> int | None:
     return None
 
 
-def copier_report(db: Any, printer: dict[str, Any]) -> dict[str, Any]:
-    """One copier as TraKoRi Cloud stores it. Device facts only."""
-    from . import monitor
+def _split_pages(meters: list[dict[str, Any]]) -> tuple[int | None, int | None]:
+    """Black and color counts when the meter label says which is which."""
+    black_labels = {"black", "bk", "k", "mono", "monochrome"}
+    color_labels = {"color", "colour", "full color", "color pages"}
+    total = black = color = None
+    for meter in meters:
+        label = str(meter.get("label") or "").strip().lower()
+        pages = meter.get("pages")
+        if isinstance(pages, bool) or not isinstance(pages, int) or pages < 0:
+            continue
+        if label == "total":
+            total = pages
+        elif label in black_labels:
+            black = pages if black is None else black + pages
+        elif label in color_labels:
+            color = pages if color is None else color + pages
+    if black is not None and color is None and total is not None and total >= black:
+        color = total - black
+    elif color is not None and black is None and total is not None and total >= color:
+        black = total - color
+    return black, color
 
-    view = monitor.for_page(db, printer, fresh=False)
+
+def copier_report(db: Any, printer: dict[str, Any]) -> dict[str, Any]:
+    """One copier as TraKoRi Cloud stores it. Uses the last reading already saved here."""
+    del db
     supplies_raw = printer.get("supplies") if isinstance(printer.get("supplies"), dict) else {}
     supplies = {str(key)[:60]: _percent(value) for key, value in supplies_raw.items() if not str(key).startswith("_")}
+    view = printer.get("monitor") if isinstance(printer.get("monitor"), dict) else {}
     prediction = dict(view.get("prediction") or {})
     prediction.pop("spec", None)
     meters = [
@@ -211,6 +238,7 @@ def copier_report(db: Any, printer: dict[str, Any]) -> dict[str, Any]:
         or any(value is not None and value < 15 for value in supplies.values())
     )
     read_at = view.get("read_at")
+    black_pages, color_pages = _split_pages(meters)
     return {
         "local_id": str(printer.get("id") or "")[:120],
         "serial_number": str(printer.get("serial_number") or "")[:80],
@@ -221,6 +249,8 @@ def copier_report(db: Any, printer: dict[str, Any]) -> dict[str, Any]:
         "share_name": str(printer.get("shared_name") or "")[:120],
         "status": str(printer.get("status") or "")[:80],
         "total_pages": _total(meters),
+        "black_pages": black_pages,
+        "color_pages": color_pages,
         "needs_action": needs_action,
         "in_service": str(printer.get("in_service") or "")[:20],
         "lease_end": str(printer.get("lease_end") or "")[:20],
@@ -317,6 +347,36 @@ def every(db: Any) -> int:
     return max(300, min(seconds, 6 * 3600))
 
 
+def report_health(db: Any, checks: list[dict[str, Any]]) -> str:
+    """Send canary results. Contact names and passwords stay on this PC."""
+    from .license import pc_hash
+
+    token = db.setting(TOKEN, "") or ""
+    payload = []
+    for check in checks[:40]:
+        payload.append({
+            "family": str(check.get("family") or "")[:40],
+            "firmware": str(check.get("firmware") or "unknown")[:80],
+            "capability": str(check.get("capability") or "")[:40],
+            "result": str(check.get("result") or "")[:12],
+            "detail": str(check.get("detail") or "")[:400],
+            "device_ref": str(check.get("device_ref") or "")[:120],
+            "ran_at": int(check.get("ran_at") or 0),
+        })
+    if not payload:
+        return "ok"
+    try:
+        status, answer = _request("/api/host/health", {"pc_hash": pc_hash(), "checks": payload}, token)
+    except CloudError as exc:
+        db.set_setting("canary_last_error", str(exc))
+        return "offline"
+    if status == 200 and answer.get("status") == "ok":
+        db.set_setting("canary_last_error", "")
+        return "ok"
+    db.set_setting("canary_last_error", str(answer.get("message") or f"TraKoRi Cloud answered HTTP {status}."))
+    return "offline"
+
+
 def loop(engine: Any, stop: Any) -> None:
     """Check in while connected. Runs in the engine's background thread until stop is set."""
     if simulate():
@@ -324,12 +384,15 @@ def loop(engine: Any, stop: Any) -> None:
     wait = _FIRST_WAIT
     while not stop.wait(wait):
         wait = every(engine.db)
+        if getattr(engine, "office_other", ""):
+            wait = 60
+            continue
         if not connected(engine.db):
             wait = 60
             continue
         try:
             try:
-                printers = engine.shown_printers()
+                printers = engine.report_printers()
             except Exception:
                 printers = engine.db.printers()
             result = check_in(engine.db, printers)

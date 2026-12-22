@@ -28,6 +28,23 @@ export function dateTime(iso: string | null | undefined): string {
   });
 }
 
+/** Days still in a trial, counting today. The day after `endsOn` is over. */
+export function trialDaysLeft(endsOn: string, today = new Date()): number {
+  const end = String(endsOn ?? "").slice(0, 10);
+  const month = String(today.getMonth() + 1).padStart(2, "0");
+  const day = String(today.getDate()).padStart(2, "0");
+  const start = Date.parse(`${today.getFullYear()}-${month}-${day}T00:00:00`);
+  const finish = Date.parse(`${end}T00:00:00`);
+  if (Number.isNaN(finish) || Number.isNaN(start)) return 0;
+  return Math.round((finish - start) / 86_400_000) + 1;
+}
+
+export function trialDaysLabel(left: number): string {
+  if (left > 1) return `${left} days left`;
+  if (left === 1) return "1 day left";
+  return "Ended";
+}
+
 export function dateOnly(iso: string | null | undefined): string {
   if (!iso) return "";
   return new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });

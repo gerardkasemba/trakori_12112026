@@ -1,98 +1,128 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Logo } from "@/components/logo";
-import { requireAdmin } from "@/lib/dealer";
-import { dateOnly } from "@/lib/format";
-import { createClient } from "@/lib/supabase/server";
+import { dateOnly, trialDaysLabel, trialDaysLeft } from "@/lib/format";
+import { activeLicensePcs } from "@/lib/office-license";
+import { listInUse, listPayers } from "@/lib/paying";
+import { createAdminClient } from "@/lib/supabase/admin";
 import type { Dealer } from "@/lib/types";
+import { stripeReady } from "@/lib/stripe-rest";
+import { deleteFreeLicense, revokeFreeLicense } from "./catalog-actions";
 import { setDealerStatus } from "./actions";
 
-export const metadata: Metadata = { title: "Dealers" };
+export const metadata: Metadata = { title: "Admin" };
 
-const TONE: Record<string, string> = {
-  pending: "bg-warn/10 text-warn",
-  active: "bg-good/10 text-good",
-  suspended: "bg-bad/10 text-bad",
-};
+function localDay(offset = 0): string {
+  const now = new Date();
+  now.setDate(now.getDate() + offset);
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${now.getFullYear()}-${month}-${day}`;
+}
 
-export default async function AdminPage() {
-  await requireAdmin();
-  const supabase = await createClient();
-  const { data } = await supabase.from("dealers").select("*").order("status").order("created_at", { ascending: false });
-  const dealers = (data ?? []) as Dealer[];
+export default async function AdminHome() {
+  const admin = createAdminClient();
+  const today = localDay();
+  const soon = localDay(7);
+  const [{ data: dealerRows }, { count: officeCount }, { data: licenses }, trialResult, { count: planCount }, payers, inUse, licensed] = await Promise.all([
+    admin.from("dealers").select("id, company_name, email, status, created_at").order("created_at", { ascending: false }),
+    admin.from("office_accounts").select("id", { count: "exact", head: true }),
+    admin.from("licenses").select("id, status"),
+    admin.from("trials").select("pc_hash, company_name, ends_on").order("ends_on"),
+    admin.from("plans").select("id", { count: "exact", head: true }).eq("visible", true),
+    listPayers(),
+    listInUse(),
+    activeLicensePcs(),
+  ]);
+  const trials = (trialResult.error && /company_name|column|schema cache/i.test(trialResult.error.message)
+    ? (await admin.from("trials").select("pc_hash, ends_on").order("ends_on")).data
+    : trialResult.data) as { pc_hash: string; company_name?: string | null; ends_on: string }[] | null;
+  const dealers = (dealerRows ?? []) as Pick<Dealer, "id" | "company_name" | "email" | "status" | "created_at">[];
+  const waiting = dealers.filter((dealer) => dealer.status === "pending");
+  const activeLicenses = (licenses ?? []).filter((license) => license.status === "active").length;
+  const openTrials = (trials ?? []).filter((trial) => String(trial.ends_on) >= today && !licensed.has(trial.pc_hash));
+  const ending = openTrials.filter((trial) => String(trial.ends_on) <= soon);
+  const paymentsOn = await stripeReady();
+
+  const cards = [
+    ["Dealers waiting", waiting.length, "/admin/dealers"],
+    ["Offices", officeCount ?? 0, "/admin/offices"],
+    ["Paying", payers.length, "/admin/paying"],
+    ["Active licenses", activeLicenses, "/admin/licenses"],
+    ["Trials still running", openTrials.length, "/admin/trials"],
+    ["Plans on the pricing page", planCount ?? 0, "/admin/plans"],
+  ] as const;
 
   return (
-    <div className="min-h-dvh">
-      <header className="border-b border-line bg-ink">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-3">
-          <Logo href="/admin" light />
-          <Link href="/dashboard" className="text-sm text-paper underline-offset-4 hover:underline">
-            Dealer dashboard
+    <>
+      <div>
+        <h1 className="text-3xl font-semibold">Overview</h1>
+        <p className="mt-2 text-muted">Dealers apply to watch their clients. Offices without a dealer pay TraKoRi directly.</p>
+      </div>
+      {paymentsOn ? null : <p className="rounded-lg border border-warn/40 bg-warn/10 px-4 py-3 text-sm">Stripe is not connected, so an office cannot pay on the pricing page. <Link href="/admin/settings" className="underline">Connect Stripe in Settings.</Link></p>}
+      <dl className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6">
+        {cards.map(([label, value, href]) => (
+          <Link key={label} href={href} className="card p-5 hover:bg-soft">
+            <dt className="text-sm text-muted">{label}</dt>
+            <dd className="mt-1 font-display text-3xl font-semibold">{value}</dd>
           </Link>
-        </div>
-      </header>
-      <main className="mx-auto max-w-7xl space-y-6 px-6 py-8">
-        <h1 className="text-3xl font-semibold">Dealers</h1>
-        <div className="card overflow-x-auto">
-          <table className="w-full min-w-[860px] text-left text-sm">
-            <thead className="border-b border-line text-muted">
-              <tr>
-                <th scope="col" className="px-5 py-3 font-medium">Dealer</th>
-                <th scope="col" className="px-5 py-3 font-medium">Contact</th>
-                <th scope="col" className="px-5 py-3 font-medium">Brands</th>
-                <th scope="col" className="px-5 py-3 font-medium">Applied</th>
-                <th scope="col" className="px-5 py-3 font-medium">Status</th>
-                <th scope="col" className="px-5 py-3 font-medium"><span className="sr-only">Actions</span></th>
-              </tr>
-            </thead>
-            <tbody>
-              {dealers.map((dealer) => (
-                <tr key={dealer.id} className="border-b border-line last:border-0 align-top">
-                  <td className="px-5 py-4">
-                    <p className="font-semibold">{dealer.company_name}</p>
-                    <p className="text-muted">{[dealer.city, dealer.region].filter(Boolean).join(", ")}</p>
-                    {dealer.website ? <p className="text-muted">{dealer.website}</p> : null}
-                  </td>
-                  <td className="px-5 py-4">
-                    <p>{dealer.contact_name}</p>
-                    <p className="text-muted">{dealer.email}</p>
-                    <p className="text-muted">{dealer.phone}</p>
-                  </td>
-                  <td className="px-5 py-4">
-                    {dealer.brands.join(", ") || "Not given"}
-                    {dealer.copiers_under_contract !== null ? (
-                      <p className="text-muted">About {dealer.copiers_under_contract.toLocaleString("en-US")} copiers</p>
-                    ) : null}
-                  </td>
-                  <td className="px-5 py-4">{dateOnly(dealer.created_at)}</td>
-                  <td className="px-5 py-4">
-                    <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${TONE[dealer.status] ?? ""}`}>{dealer.status}</span>
-                  </td>
-                  <td className="px-5 py-4">
-                    <div className="flex flex-wrap justify-end gap-2">
-                      {dealer.status !== "active" ? (
-                        <form action={setDealerStatus.bind(null, dealer.id, "active")}>
-                          <button type="submit" className="btn btn-primary">
-                            Approve
-                          </button>
-                        </form>
-                      ) : null}
-                      {dealer.status !== "suspended" ? (
-                        <form action={setDealerStatus.bind(null, dealer.id, "suspended")}>
-                          <button type="submit" className="btn btn-danger">
-                            Suspend
-                          </button>
-                        </form>
-                      ) : null}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {dealers.length === 0 ? <p className="p-6 text-muted">No dealers yet.</p> : null}
-        </div>
-      </main>
-    </div>
+        ))}
+      </dl>
+      <section className="card p-6">
+        <h2 className="text-lg font-semibold">Keys in use</h2>
+        {inUse.length === 0 ? <p className="mt-3 text-sm text-muted">No key has been entered on a PC yet.</p> : (
+          <ul className="mt-4 divide-y divide-line text-sm">
+            {inUse.map((row) => (
+              <li key={row.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                <span className="font-medium">{row.officeId ? <Link href={`/admin/offices/${row.officeId}`} className="underline-offset-4 hover:underline">{row.company}</Link> : row.company}</span>
+                <span className="flex flex-wrap items-center gap-3">
+                  <span className="font-mono tracking-wide">{row.key || "Code not ready"}</span>
+                  {row.free ? (
+                    <>
+                      <form action={revokeFreeLicense.bind(null, row.id)}><button type="submit" className="btn btn-secondary">Revoke</button></form>
+                      <form action={deleteFreeLicense.bind(null, row.id)}><button type="submit" className="btn btn-danger">Delete</button></form>
+                    </>
+                  ) : null}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+      <div className="grid items-start gap-6 lg:grid-cols-2">
+      <section className="card p-6">
+        <h2 className="text-lg font-semibold">Dealers waiting</h2>
+        {waiting.length === 0 ? <p className="mt-3 text-sm text-muted">No one is waiting.</p> : (
+          <ul className="mt-4 divide-y divide-line">
+            {waiting.map((dealer) => (
+              <li key={dealer.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
+                <span>
+                  <span className="font-medium">{dealer.company_name}</span>
+                  <span className="ml-2 text-muted">{dealer.email}</span>
+                  <span className="ml-2 text-muted">{dateOnly(dealer.created_at)}</span>
+                </span>
+                <span className="flex gap-2">
+                  <form action={setDealerStatus.bind(null, dealer.id, "active")}><button type="submit" className="btn btn-primary">Approve</button></form>
+                  <form action={setDealerStatus.bind(null, dealer.id, "suspended")}><button type="submit" className="btn btn-danger">Suspend</button></form>
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+      <section className="card p-6">
+        <h2 className="text-lg font-semibold">Trials ending within 7 days</h2>
+        {ending.length === 0 ? <p className="mt-3 text-sm text-muted">None ending this week.</p> : (
+          <ul className="mt-4 divide-y divide-line text-sm">
+            {ending.map((trial) => (
+              <li key={trial.pc_hash} className="flex items-baseline justify-between gap-3 py-3">
+                <span className="font-medium">{trial.company_name?.trim() || "Company not set"}</span>
+                <span className="text-muted">{trialDaysLabel(trialDaysLeft(String(trial.ends_on)))}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+      </div>
+    </>
   );
 }

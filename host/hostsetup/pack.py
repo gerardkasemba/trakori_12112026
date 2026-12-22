@@ -1,34 +1,260 @@
-"""Build website/TraKoRi-Host.zip for macOS and Linux offices."""
+"""Build the Mac and Linux office download.
+
+The Mac download shows the installers. The program and its packages stay
+inside the Mac installer. The installer does not download packages while it runs.
+"""
 from __future__ import annotations
 
-import stat
+import io
+import subprocess
+import sys
+import tarfile
+import tempfile
 import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from trakori.macconnect import _bom, _cpio_odc, _gzip, _xar  # noqa: E402
+
 OUT = ROOT / "website" / "TraKoRi-Host.zip"
-SKIP = {"__pycache__", ".pyc"}
+PKG_OUT = ROOT / "website" / "TraKoRi-Host.pkg"
+LINUX_OUT = ROOT / "website" / "TraKoRi-Host.sh"
+INSTALL_ROOT = "/Library/Application Support/TraKoRi"
+APP_DIR = f"{INSTALL_ROOT}/Host"
+DATA_DIR = f"{INSTALL_ROOT}/Data"
+_WHEEL_PYTHONS = ("311", "312", "313", "314")
+_WHEEL_PLATFORMS = ("macosx_11_0_arm64",)
 
 
 def _keep(path: Path) -> bool:
-    return path.suffix != ".pyc" and "__pycache__" not in path.parts
+    if not path.is_file():
+        return False
+    if path.suffix == ".pyc" or "__pycache__" in path.parts:
+        return False
+    if path.name.startswith(".env"):
+        return False
+    return True
+
+
+def application_files() -> list[tuple[str, bytes]]:
+    found: list[tuple[str, bytes]] = []
+    for folder in ("trakori", "printhub"):
+        for path in (ROOT / folder).rglob("*"):
+            if not _keep(path):
+                continue
+            found.append((path.relative_to(ROOT).as_posix(), path.read_bytes()))
+    found.append(("requirements-host.txt", (ROOT / "requirements-host.txt").read_bytes()))
+    return found
+
+
+def mac_wheels() -> bytes:
+    """macOS wheels for the office packages. The installer uses these and does not call the network."""
+    with tempfile.TemporaryDirectory() as raw:
+        folder = Path(raw)
+        for version in _WHEEL_PYTHONS:
+            for platform in _WHEEL_PLATFORMS:
+                subprocess.run(
+                    [
+                        sys.executable, "-m", "pip", "download",
+                        "-r", str(ROOT / "requirements-host.txt"),
+                        "-d", str(folder),
+                        "--only-binary=:all:",
+                        "--python-version", version,
+                        "--platform", platform,
+                        "--implementation", "cp",
+                    ],
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                )
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w:gz", format=tarfile.GNU_FORMAT) as archive:
+            for path in sorted(folder.iterdir()):
+                if path.is_file():
+                    archive.add(path, arcname=path.name)
+        return buf.getvalue()
+
+
+def application_archive() -> bytes:
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz", format=tarfile.GNU_FORMAT) as archive:
+        for name, data in application_files():
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            info.mode = 0o644
+            archive.addfile(info, io.BytesIO(data))
+    return buf.getvalue()
+
+
+def _host_pkg(archive: bytes, wheels: bytes) -> bytes:
+    """An installer whose payload is the program and the packages it needs."""
+    payload = _gzip(_cpio_odc([
+        ("./Host.tgz", archive, 0o100644),
+        ("./Wheels.tgz", wheels, 0o100644),
+    ]))
+    post = _postinstall().encode("utf-8")
+    scripts = _gzip(_cpio_odc([("./postinstall", post, 0o100755)]))
+    chain = [
+        (".", 0o040755, 0, 0),
+        ("Host.tgz", 0o100644, len(archive), 1),
+        ("Wheels.tgz", 0o100644, len(wheels), 2),
+    ]
+    info = (
+        '<?xml version="1.0" encoding="utf-8"?>\n'
+        '<pkg-info format-version="2" identifier="com.trakori.host" version="1.0" '
+        f'install-location="{INSTALL_ROOT}" auth="root">\n'
+        f'  <payload installKBytes="{max(1, (len(archive) + 1023) // 1024)}" numberOfFiles="{len(chain)}"/>\n'
+        "  <scripts><postinstall file=\"./postinstall\"/></scripts>\n"
+        "</pkg-info>\n"
+    ).encode("utf-8")
+    return _xar([
+        ("PackageInfo", info),
+        ("Bom", _bom(chain)),
+        ("Payload", payload),
+        ("Scripts", scripts),
+    ])
+
+
+def _postinstall() -> str:
+    return f"""#!/bin/bash
+set -euo pipefail
+export PATH="/usr/bin:/bin:/usr/sbin:/sbin"
+umask 022
+ROOT={_sh(INSTALL_ROOT)}
+APP={_sh(APP_DIR)}
+DATA={_sh(DATA_DIR)}
+PLIST="/Library/LaunchDaemons/com.trakori.host.plist"
+cleanup() {{
+  rm -rf "$ROOT/Wheels"
+  rm -f "$ROOT/Host.tgz" "$ROOT/Wheels.tgz"
+}}
+trap cleanup EXIT
+launchctl bootout system "$PLIST" 2>/dev/null || true
+if [[ "$(uname -m)" != "arm64" ]]; then
+  osascript -e 'display dialog "This TraKoRi installer needs an Apple Silicon Mac." buttons {{"OK"}} with title "TraKoRi"' || true
+  exit 1
+fi
+if ! python3 -c 'import sys; raise SystemExit(0 if (3, 11) <= sys.version_info[:2] <= (3, 14) else 1)' >/dev/null 2>&1; then
+  osascript -e 'display dialog "Python 3.11, 3.12, 3.13, or 3.14 is required. Install it, then run this installer again." buttons {{"OK"}} with title "TraKoRi"' || true
+  exit 1
+fi
+mkdir -p "$APP" "$DATA" "$ROOT/Wheels"
+tar -xzf "$ROOT/Host.tgz" -C "$APP"
+tar -xzf "$ROOT/Wheels.tgz" -C "$ROOT/Wheels"
+python3 -m venv "$APP/.venv"
+"$APP/.venv/bin/python" -m pip install --disable-pip-version-check --no-cache-dir --no-index --find-links "$ROOT/Wheels" -r "$APP/requirements-host.txt"
+chown -R root:wheel "$APP"
+chmod -R go-w "$APP"
+chown -R root:wheel "$DATA"
+chmod 700 "$DATA"
+cat > "$PLIST" <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>com.trakori.host</string>
+  <key>WorkingDirectory</key><string>{APP_DIR}</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>{APP_DIR}/.venv/bin/python</string>
+    <string>-m</string>
+    <string>trakori</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>TRAKORI_DATA_DIR</key><string>{DATA_DIR}</string>
+    <key>TRAKORI_NO_WINDOW</key><string>1</string>
+  </dict>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+</dict></plist>
+EOF
+chown root:wheel "$PLIST"
+chmod 644 "$PLIST"
+launchctl bootstrap system "$PLIST" 2>/dev/null || launchctl load -w "$PLIST"
+osascript -e 'display dialog "TraKoRi is installed. On this Mac open http://localhost:8080" buttons {{"OK"}} with title "TraKoRi"' || true
+"""
+
+
+def _sh(value: str) -> str:
+    return "'" + value.replace("'", "'\\''") + "'"
+
+
+def _linux_installer(archive: bytes) -> bytes:
+    import base64
+    script = """#!/bin/bash
+set -euo pipefail
+if [[ "$(uname)" == "Darwin" ]]; then
+  echo "On a Mac, open TraKoRi-Host.pkg."
+  exit 1
+fi
+if [[ "$(id -u)" -ne 0 ]]; then
+  echo "Run with sudo: sudo bash TraKoRi-Host.sh"
+  exit 1
+fi
+if ! command -v python3 >/dev/null 2>&1; then
+  echo "Python 3 is not installed. Install it, then run TraKoRi again."
+  exit 1
+fi
+APP=/opt/trakori
+mkdir -p "$APP"
+sed -n '/^TRAKORI_PAYLOAD_BELOW$/,$p' "$0" | tail -n +2 | base64 -d | tar -xzf - -C "$APP"
+find "$APP" -type f -name '*.py' -exec chmod a-w {} +
+python3 -m venv "$APP/.venv"
+"$APP/.venv/bin/python" -m pip install --upgrade pip
+"$APP/.venv/bin/python" -m pip install -r "$APP/requirements-host.txt"
+install -d /etc/systemd/system
+cat > /etc/systemd/system/trakori.service <<'EOF'
+[Unit]
+Description=TraKoRi office host
+After=network.target
+
+[Service]
+WorkingDirectory=/opt/trakori
+Environment=TRAKORI_DATA_DIR=/var/lib/trakori
+Environment=TRAKORI_NO_WINDOW=1
+ExecStart=/opt/trakori/.venv/bin/python -m trakori
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+EOF
+systemctl daemon-reload
+systemctl enable --now trakori.service
+echo "TraKoRi is installed. On this computer open http://localhost:8080"
+exit 0
+TRAKORI_PAYLOAD_BELOW
+"""
+    return script.replace("\r\n", "\n").encode("utf-8") + base64.b64encode(archive) + b"\n"
+
+
+def mac_pkg() -> bytes:
+    return _host_pkg(application_archive(), mac_wheels())
+
+
+def zip_bytes(pkg: bytes | None = None, linux: bytes | None = None) -> bytes:
+    """The Mac and Linux download. Opening it shows the installers."""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("TraKoRi-Host.pkg", pkg if pkg is not None else mac_pkg())
+        info = zipfile.ZipInfo("TraKoRi-Host.sh")
+        info.external_attr = 0o100755 << 16
+        archive.writestr(info, linux if linux is not None else _linux_installer(application_archive()))
+    return buf.getvalue()
 
 
 def main() -> None:
     OUT.parent.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(OUT, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-        for folder in ("trakori", "printhub"):
-            for path in (ROOT / folder).rglob("*"):
-                if not path.is_file() or not _keep(path):
-                    continue
-                archive.write(path, Path("TraKoRi-Host") / path.relative_to(ROOT))
-        archive.write(ROOT / "requirements-host.txt", "TraKoRi-Host/requirements-host.txt")
-        script = (ROOT / "hostsetup" / "TraKoRi-Host.command").read_bytes().replace(b"\r\n", b"\n")
-        for name in ("TraKoRi-Host.command", "TraKoRi-Host.sh"):
-            info = zipfile.ZipInfo(f"TraKoRi-Host/{name}")
-            info.external_attr = (stat.S_IFREG | 0o755) << 16
-            archive.writestr(info, script)
+    pkg = mac_pkg()
+    linux = _linux_installer(application_archive())
+    PKG_OUT.write_bytes(pkg)
+    OUT.write_bytes(zip_bytes(pkg, linux))
+    LINUX_OUT.write_bytes(linux)
+    print(PKG_OUT, PKG_OUT.stat().st_size)
     print(OUT, OUT.stat().st_size)
+    print(LINUX_OUT, LINUX_OUT.stat().st_size)
 
 
 if __name__ == "__main__":

@@ -36,8 +36,28 @@ def plain_error(text: str) -> str:
     )):
         return "That printer is not on this PC."
     if "fullyqualifiederrorid" in low or "categoryinfo" in low or "\n" in raw or len(raw) > 180:
-        return "That could not be changed."
+        return _short_spooler_error(raw) or "That could not be changed."
     return raw or "That could not be changed."
+
+
+def _short_spooler_error(raw: str) -> str:
+    """The one sentence inside a PowerShell error, without the stack trace."""
+    for line in raw.splitlines():
+        line = line.strip()
+        if not line or line.startswith("+") or line.lower().startswith("at line"):
+            continue
+        low = line.lower()
+        if low.startswith("categoryinfo") or "fullyqualifiederrorid" in low:
+            continue
+        if ":" in line:
+            left, right = line.split(":", 1)
+            label = left.strip()
+            if right.strip() and (" " not in label or label.endswith("Exception")):
+                line = right.strip()
+        if len(line) > 180:
+            line = line[:177].rstrip() + "..."
+        return line
+    return ""
 
 
 _queue_seen: dict[str, tuple[float, bool]] = {}
@@ -176,19 +196,45 @@ def clone_queue(source: str, share: str) -> str:
     return text.splitlines()[0].strip() if text else ""
 
 
-def create_queue(share: str, driver: str, port_name: str, inf: str = "") -> str:
-    install = "Add-PrinterDriver -Name $d"
+def queue_script(share: str, driver: str, port_name: str, inf: str = "") -> str:
+    """Install the driver, then share the queue. A packaged driver is added with pnputil, not -InfPath first."""
     if inf:
-        install = f"Add-PrinterDriver -Name $d -InfPath {_quote(inf)}"
-    script = (
+        stage = _stage_driver("$d", _quote(inf))
+    else:
+        stage = (
+            "if (-not (Get-PrinterDriver -Name $d -ErrorAction SilentlyContinue)) { "
+            "Add-PrinterDriver -Name $d }"
+        )
+    return (
         f"$q={_quote(share)}; $d={_quote(driver)}; $p={_quote(port_name)}; "
-        "if (-not (Get-PrinterDriver -Name $d -ErrorAction SilentlyContinue)) { "
-        f"{install} }}; "
-        "if (Get-Printer -Name $q -ErrorAction SilentlyContinue) { "
+        + stage
+        + "; if (Get-Printer -Name $q -ErrorAction SilentlyContinue) { "
         "Set-Printer -Name $q -DriverName $d -PortName $p -Shared:$true -ShareName $q } "
         "else { Add-Printer -Name $q -DriverName $d -PortName $p -Shared:$true -ShareName $q }"
     )
-    _ps(script, timeout=120)
+
+
+def create_queue(share: str, driver: str, port_name: str, inf: str = "") -> str:
+    driver_name = _quote(driver)
+    queue = _quote(share)
+    port = _quote(port_name)
+    if inf:
+        # Package-aware drivers reject Add-PrinterDriver -InfPath. Stage with pnputil first.
+        stage = _stage_driver(driver_name, _quote(inf))
+    else:
+        stage = (
+            f"if (-not (Get-PrinterDriver -Name {driver_name} -ErrorAction SilentlyContinue)) {{ "
+            f"Add-PrinterDriver -Name {driver_name} }}"
+        )
+    script = (
+        "$ErrorActionPreference = 'Stop'; "
+        f"{stage}; "
+        f"if (Get-Printer -Name {queue} -ErrorAction SilentlyContinue) {{ "
+        f"Set-Printer -Name {queue} -DriverName {driver_name} -PortName {port} -Shared:$true -ShareName {queue} }} "
+        f"else {{ Add-Printer -Name {queue} -DriverName {driver_name} -PortName {port} "
+        f"-Shared:$true -ShareName {queue} }}"
+    )
+    _ps(script, timeout=180)
     try:
         _ps(
             f"Set-Printer -Name {_quote(share)} -RenderingMode SSR -Shared:$true -ShareName {_quote(share)}"
@@ -419,21 +465,136 @@ def queue_installed(share: str) -> bool:
     return found
 
 
-def print_test_page(share: str) -> None:
-    """Ask the host print system to print a test page for this queue."""
+def test_page_script() -> str:
+    """Print two pages with the queue's saved driver settings, including black and white."""
+    return r"""
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Drawing
+Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
+using System;
+using System.Drawing;
+using System.Runtime.InteropServices;
+public static class TraKoRiDev {
+  [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)]
+  struct DocInfo {
+    public int cbSize;
+    [MarshalAs(UnmanagedType.LPWStr)] public string docName;
+    [MarshalAs(UnmanagedType.LPWStr)] public string output;
+    [MarshalAs(UnmanagedType.LPWStr)] public string datatype;
+    public int type;
+  }
+  [DllImport("winspool.drv", CharSet=CharSet.Unicode, SetLastError=true)]
+  static extern bool OpenPrinter(string name, out IntPtr handle, IntPtr defaults);
+  [DllImport("winspool.drv", SetLastError=true)]
+  static extern bool ClosePrinter(IntPtr handle);
+  [DllImport("winspool.drv", CharSet=CharSet.Unicode, SetLastError=true)]
+  static extern int DocumentProperties(IntPtr hwnd, IntPtr handle, string name, IntPtr output, IntPtr input, int mode);
+  [DllImport("kernel32.dll", SetLastError=true)]
+  static extern IntPtr GlobalAlloc(uint flags, UIntPtr bytes);
+  [DllImport("kernel32.dll")]
+  static extern IntPtr GlobalLock(IntPtr handle);
+  [DllImport("kernel32.dll")]
+  static extern bool GlobalUnlock(IntPtr handle);
+  [DllImport("kernel32.dll")]
+  static extern IntPtr GlobalFree(IntPtr handle);
+  [DllImport("gdi32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
+  static extern IntPtr CreateDC(string driver, string device, string output, IntPtr devmode);
+  [DllImport("gdi32.dll")]
+  static extern bool DeleteDC(IntPtr hdc);
+  [DllImport("gdi32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
+  static extern int StartDoc(IntPtr hdc, ref DocInfo info);
+  [DllImport("gdi32.dll")]
+  static extern int StartPage(IntPtr hdc);
+  [DllImport("gdi32.dll")]
+  static extern int EndPage(IntPtr hdc);
+  [DllImport("gdi32.dll")]
+  static extern int EndDoc(IntPtr hdc);
+  static IntPtr Defaults(string name) {
+    IntPtr printer;
+    if (!OpenPrinter(name, out printer, IntPtr.Zero))
+      throw new InvalidOperationException("That share is not on this computer.");
+    try {
+      int size = DocumentProperties(IntPtr.Zero, printer, name, IntPtr.Zero, IntPtr.Zero, 0);
+      if (size < 100) throw new InvalidOperationException("This driver has no saved settings yet.");
+      IntPtr mem = GlobalAlloc(0x0042, (UIntPtr)size);
+      if (mem == IntPtr.Zero) throw new InvalidOperationException("Windows did not keep the driver settings.");
+      IntPtr locked = GlobalLock(mem);
+      try {
+        if (DocumentProperties(IntPtr.Zero, printer, name, locked, IntPtr.Zero, 2) < 0)
+          throw new InvalidOperationException("Windows did not return the driver settings.");
+      } finally { GlobalUnlock(mem); }
+      return mem;
+    } finally { ClosePrinter(printer); }
+  }
+  public static void ForceMono(IntPtr mem) {
+    IntPtr locked = GlobalLock(mem);
+    try {
+      int fields = Marshal.ReadInt32(locked, 72);
+      Marshal.WriteInt32(locked, 72, fields | 0x800);
+      Marshal.WriteInt16(locked, 92, 1);
+    } finally { GlobalUnlock(mem); }
+  }
+  public static void Print(string name, bool mono) {
+    if (string.IsNullOrEmpty(name)) throw new InvalidOperationException("That share is not on this computer.");
+    IntPtr mem = Defaults(name);
+    try {
+      if (mono) ForceMono(mem);
+      IntPtr locked = GlobalLock(mem);
+      IntPtr hdc = IntPtr.Zero;
+      try {
+        hdc = CreateDC("WINSPOOL", name, null, locked);
+        if (hdc == IntPtr.Zero) throw new InvalidOperationException("Windows did not open that driver.");
+        var info = new DocInfo();
+        info.cbSize = Marshal.SizeOf(typeof(DocInfo));
+        info.docName = "TraKoRi test page";
+        if (StartDoc(hdc, ref info) <= 0) throw new InvalidOperationException("Windows did not print the test page.");
+        for (int page = 1; page <= 2; page++) {
+          if (StartPage(hdc) <= 0) throw new InvalidOperationException("Windows did not print the test page.");
+          using (var g = Graphics.FromHdc(hdc)) {
+            g.PageUnit = GraphicsUnit.Point;
+            using (var font = new Font("Segoe UI", 28))
+            using (var small = new Font("Segoe UI", 16)) {
+              g.DrawString("TraKoRi test page", font, Brushes.Black, 40, 36);
+              string note = mono ? "Black and white" : "Color";
+              g.DrawString(note + ". Page " + page + " of 2.", small, Brushes.Black, 40, 90);
+            }
+            float x = 40;
+            Brush[] blocks = mono
+              ? new Brush[] { Brushes.Black, Brushes.DimGray, Brushes.Gray, Brushes.LightGray }
+              : new Brush[] { Brushes.Black, Brushes.Cyan, Brushes.Magenta, Brushes.Yellow };
+            foreach (var block in blocks) {
+              g.FillRectangle(block, x, 150, 90, 90);
+              x += 110;
+            }
+          }
+          EndPage(hdc);
+        }
+        EndDoc(hdc);
+      } finally {
+        if (hdc != IntPtr.Zero) DeleteDC(hdc);
+        GlobalUnlock(mem);
+      }
+    } finally { GlobalFree(mem); }
+  }
+}
+'@
+if (-not $env:TRAKORI_QUEUE) { throw 'That share is not on this computer.' }
+[TraKoRiDev]::Print($env:TRAKORI_QUEUE, ($env:TRAKORI_MONO -eq '1'))
+"""
+
+
+def print_test_page(share: str, *, mono: bool = False) -> None:
+    """Print through the driver. Black and white stays black and white."""
     if simulate():
         return
     if not is_windows():
         from . import unixprint
         unixprint.print_test_page(share)
         return
-    done = hidden_run(
-        ["rundll32.exe", "printui.dll,PrintUIEntry", "/k", "/n", share],
-        capture_output=True, text=True, timeout=60,
-    )
-    if done.returncode != 0:
-        detail = (done.stderr or done.stdout or "Windows did not print the test page.").strip()
-        raise SpoolerError(detail)
+    _ps(test_page_script(), timeout=90, env={
+        "TRAKORI_QUEUE": share,
+        "TRAKORI_MONO": "1" if mono else "0",
+    })
 
 
 _SKIP_WHEN_EMPTY = {
@@ -841,3 +1002,84 @@ def provision(printer: dict[str, Any], share: str, inf: str = "") -> dict[str, A
     finisher_note = write_finishers(share, list(printer.get("finisher_capabilities") or []))
     return {"queue_name": share, "port_created": port_name, "driver_staged": printer["driver_name"],
             "finisher_note": finisher_note}
+
+def enable_job_history() -> None:
+    """Windows drops a job as soon as it prints. The print log is what History reads after that."""
+    if simulate() or not is_windows():
+        return
+    _ps("wevtutil.exe sl Microsoft-Windows-PrintService/Operational /e:true", timeout=20)
+
+
+def finished_jobs(names: list[str]) -> list[dict[str, Any]]:
+    """Jobs Windows already finished on these queues. An empty or disabled log returns nothing."""
+    if simulate() or not is_windows() or not names:
+        return []
+    import base64
+    payload = base64.b64encode("\n".join(names).encode()).decode()
+    script = f"""
+$ErrorActionPreference = 'Stop'
+$raw = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{payload}'))
+$names = @{{}}
+foreach ($n in ($raw -split "`n")) {{
+  $trim = $n.Trim()
+  if ($trim) {{ $names[$trim.ToLower()] = $true }}
+}}
+$events = @(Get-WinEvent -FilterHashtable @{{LogName='Microsoft-Windows-PrintService/Operational'; Id=307; StartTime=(Get-Date).AddDays(-14)}} -MaxEvents 80 -ErrorAction SilentlyContinue)
+$out = @()
+foreach ($e in $events) {{
+  $p = @($e.Properties)
+  if ($p.Count -lt 5) {{ continue }}
+  $printer = [string]$p[4].Value
+  if (-not $names.ContainsKey($printer.ToLower())) {{ continue }}
+  $when = ''
+  if ($e.TimeCreated) {{ $when = $e.TimeCreated.ToString('yyyy-MM-dd HH:mm') }}
+  $out += [pscustomobject]@{{
+    id = [string]$p[0].Value
+    document = [string]$p[1].Value
+    user = [string]$p[2].Value
+    computer = [string]$p[3].Value
+    printer = $printer
+    pages = $(if ($p.Count -ge 8) {{ [string]$p[7].Value }} else {{ '0' }})
+    submitted = $when
+  }}
+}}
+if ($out.Count -eq 0) {{ '[]' }}
+elseif ($out.Count -eq 1) {{ '[' + (ConvertTo-Json -InputObject $out[0] -Depth 4 -Compress) + ']' }}
+else {{ ConvertTo-Json -InputObject @($out) -Depth 4 -Compress }}
+"""
+    try:
+        text = _ps(script, timeout=12)
+    except SpoolerError:
+        return []
+    start = text.find("[")
+    if start < 0:
+        return []
+    try:
+        raw = json.loads(text[start:])
+    except json.JSONDecodeError:
+        return []
+    found = []
+    for item in _as_list(raw):
+        printer = str(item.get("printer") or "")
+        if not printer:
+            continue
+        try:
+            job_id = int(str(item.get("id") or "0").strip() or 0)
+        except ValueError:
+            job_id = 0
+        try:
+            pages = int(str(item.get("pages") or "0").strip() or 0)
+        except ValueError:
+            pages = 0
+        found.append({
+            "id": job_id,
+            "document": item.get("document") or "Document",
+            "user": item.get("user") or "Unknown",
+            "computer": item.get("computer") or "",
+            "printer": printer,
+            "pages": pages,
+            "submitted": item.get("submitted") or "",
+        })
+    return found
+
+

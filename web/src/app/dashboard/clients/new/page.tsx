@@ -1,13 +1,16 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { requireDealer } from "@/lib/dealer";
+import { canEditClients } from "@/lib/roles";
 import { createClientAction } from "../../actions";
 import { ClientForm } from "../../client-form";
 
 export const metadata: Metadata = { title: "Add client" };
 
 export default async function NewClientPage() {
-  const { dealer } = await requireDealer();
+  const { dealer, role } = await requireDealer();
+  if (!canEditClients(role)) redirect("/dashboard");
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <div>

@@ -19,6 +19,7 @@ export type Dealer = {
   copiers_under_contract: number | null;
   status: DealerStatus;
   approved_at: string | null;
+  supply_ship_days?: number;
   created_at: string;
 };
 
@@ -39,6 +40,8 @@ export type Client = {
   copier_limit: number;
   notes: string;
   status: "active" | "paused";
+  billing_day?: number;
+  billing_terms?: unknown;
   access_code_hint: string | null;
   access_code_expires_at: string | null;
   access_code_used_at: string | null;
@@ -60,7 +63,7 @@ export type Host = {
   revoked_reason: string;
 };
 
-export type PredictionLine = { text: string; act: boolean };
+export type PredictionLine = { text: string; act: boolean; supply?: string; days?: number };
 
 export type CopierMonitor = {
   read_at?: number;
@@ -100,6 +103,8 @@ export type Copier = {
   share_name: string;
   status: string;
   total_pages: number | null;
+  black_pages?: number | null;
+  color_pages?: number | null;
   alert_count: number;
   needs_action: boolean;
   supplies: Record<string, number | null>;
@@ -107,6 +112,12 @@ export type Copier = {
   prediction: CopierPrediction;
   in_service: string;
   lease_end: string;
+  location?: string;
+  asset_tag?: string;
+  installed_on?: string | null;
+  dealer_notes?: string;
+  opportunity_contacted?: boolean;
+  opportunity_notes?: string;
   first_seen_at: string;
   last_seen_at: string;
 };

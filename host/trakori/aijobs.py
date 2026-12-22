@@ -43,8 +43,8 @@ _PROVIDERS = {
     "gemini": {
         "label": "Google Gemini",
         "address": "https://generativelanguage.googleapis.com/v1beta",
-        "text": "gemini-4-hydrogen",
-        "vision": "gemini-4-hydrogen",
+        "text": "gemini-3.5-flash-lite",
+        "vision": "gemini-3.5-flash-lite",
         "key_url": "https://aistudio.google.com/apikey",
         "guide_url": "https://ai.google.dev/gemini-api/docs/models",
         "key_label": "Get a Gemini key",
@@ -99,7 +99,28 @@ def provider_choices() -> list[dict[str, Any]]:
     return choices
 
 
+def settle_saved_model(db) -> None:
+    """A retired or overloaded model name is replaced before the next request."""
+    row = db.ai_config()
+    if not row:
+        return
+    provider = str(row.get("provider_name") or "")
+    if provider not in _PROVIDERS:
+        return
+    defaults = _PROVIDERS[provider]
+    text_model = _live_model(str(row.get("text_model") or ""), defaults["text"])
+    vision_model = _live_model(str(row.get("vision_model") or ""), defaults["vision"])
+    if text_model == str(row.get("text_model") or "") and vision_model == str(row.get("vision_model") or ""):
+        return
+    db.save_ai_config(
+        str(row.get("mode") or "BYOK"), provider,
+        str(row.get("base_url") or defaults["address"]),
+        row.get("encrypted_api_key"), text_model, vision_model,
+    )
+
+
 def public_config(db) -> dict[str, Any]:
+    settle_saved_model(db)
     row = db.ai_config() or {}
     provider = str(row.get("provider_name") or "openai")
     if provider not in _PROVIDERS:
@@ -118,8 +139,8 @@ def public_config(db) -> dict[str, Any]:
         "base_url": str(row.get("base_url") or defaults["address"]),
         "has_stored_key": bool(blob),
         "masked_key": secretsbox.mask(secret),
-        "text_model": str(row.get("text_model") or defaults["text"]),
-        "vision_model": str(row.get("vision_model") or defaults["vision"]),
+        "text_model": _live_model(str(row.get("text_model") or ""), defaults["text"]),
+        "vision_model": _live_model(str(row.get("vision_model") or ""), defaults["vision"]),
         "ready": str(row.get("mode") or "") == "LOCAL_OLLAMA" or bool(blob),
         "providers": provider_choices(),
     }
@@ -175,8 +196,9 @@ _REPLACED_MODELS = {
     "gpt-4o": "gpt-6-luna",
     "claude-3-5-haiku-latest": "claude-haiku-5-5",
     "claude-3-5-sonnet-latest": "claude-sonnet-5-5",
-    "gemini-2.0-flash": "gemini-4-hydrogen",
-    "gemini-2.0-flash-lite": "gemini-4-hydrogen",
+    "gemini-2.0-flash": "gemini-3.5-flash-lite",
+    "gemini-2.0-flash-lite": "gemini-3.5-flash-lite",
+    "gemini-4-hydrogen": "gemini-3.5-flash-lite",
     "openai/gpt-4o": "openai/gpt-6-luna",
     "anthropic/claude-3.5-sonnet": "anthropic/claude-sonnet-5.5",
 }
@@ -266,17 +288,41 @@ def _image_type(image: bytes) -> str:
     raise JobError("Use a PNG or JPEG picture of the driver window.")
 
 
+_QUIET_MODEL = {"gemini": "gemini-3.5-flash-lite"}
+
+
+def _model_is_busy(text: str, status: int = 0) -> bool:
+    lowered = (text or "").lower()
+    return status in {503, 529} or any(phrase in lowered for phrase in ("high demand", "try again later", "overloaded", "unavailable"))
+
+
 def ask(provider: str, base: str, secret: str, model: str, vision_model: str, prompt: str, image: bytes | None, timeout: int = 60) -> str:
-    chosen = vision_model if image else model
+    chosen = _live_model(vision_model if image else model, vision_model if image else model)
     if image and not chosen:
         raise JobError("This connection has no model that can read a picture.")
     kind = _image_type(image) if image else ""
+    names = [chosen]
+    quiet = _QUIET_MODEL.get(provider)
+    if quiet and quiet != chosen:
+        names.append(quiet)
+    last = ""
+    for name in names:
+        try:
+            return _ask_named(provider, base, secret, name, prompt, image, kind, timeout)
+        except JobError as exc:
+            last = str(exc)
+            if not _model_is_busy(last):
+                raise
+    raise JobError("This model is busy right now. TraKoRi tried a quieter model too. Try Apply again in a minute.") from None
+
+
+def _ask_named(provider: str, base: str, secret: str, model: str, prompt: str, image: bytes | None, kind: str, timeout: int) -> str:
     try:
         if provider == "anthropic":
-            return _anthropic(base, secret, chosen, prompt, image, kind, timeout)
+            return _anthropic(base, secret, model, prompt, image, kind, timeout)
         if provider == "gemini":
-            return _gemini(base, secret, chosen, prompt, image, kind, timeout)
-        return _openai_compatible(base, secret, chosen, prompt, image, kind, timeout)
+            return _gemini(base, secret, model, prompt, image, kind, timeout)
+        return _openai_compatible(base, secret, model, prompt, image, kind, timeout)
     except JobError:
         raise
     except Exception as exc:
@@ -330,20 +376,76 @@ def _anthropic(base: str, secret: str, model: str, prompt: str, image: bytes | N
         raise JobError("The model did not return a usable answer.") from exc
 
 
+_SETTINGS_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "proposed_queue_name": {"type": "string"},
+        "selected_features": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "feature": {"type": "string"},
+                    "option": {"type": "string"},
+                    "reason": {"type": "string"},
+                },
+                "required": ["feature", "option"],
+            },
+        },
+        "unsupported_requests": {"type": "array", "items": {"type": "string"}},
+        "human_summary": {"type": "string"},
+    },
+    "required": ["selected_features"],
+}
+
+
+def _gemini_body(model: str, parts: list[dict[str, Any]], settings: bool) -> dict[str, Any]:
+    body: dict[str, Any] = {"contents": [{"parts": parts}]}
+    if not settings:
+        return body
+    config: dict[str, Any] = {
+        "responseMimeType": "application/json",
+        "responseJsonSchema": _SETTINGS_SCHEMA,
+        "maxOutputTokens": 2048,
+    }
+    if "gemini-3" in model:
+        config["thinkingConfig"] = {"thinkingLevel": "MINIMAL"}
+    body["generationConfig"] = config
+    return body
+
+
+def _gemini_text(data: dict[str, Any]) -> str:
+    parts = data["candidates"][0]["content"]["parts"]
+    spoken = [
+        str(part.get("text") or "")
+        for part in parts
+        if isinstance(part, dict) and not part.get("thought") and str(part.get("text") or "").strip()
+    ]
+    if not spoken:
+        spoken = [
+            str(part.get("text") or "")
+            for part in parts
+            if isinstance(part, dict) and str(part.get("text") or "").strip()
+        ]
+    if not spoken:
+        raise KeyError("text")
+    return "\n".join(spoken)
+
+
 def _gemini(base: str, secret: str, model: str, prompt: str, image: bytes | None, kind: str, timeout: int) -> str:
     import base64
     parts: list[dict[str, Any]] = [{"text": _SYSTEM + "\n" + prompt}]
     if image:
         parts.append({"inline_data": {"mime_type": kind, "data": base64.b64encode(image).decode("ascii")}})
-    reply = httpx.post(
-        f"{base.rstrip('/')}/models/{model}:generateContent",
-        json={"contents": [{"parts": parts}]},
-        headers={"x-goog-api-key": secret, "content-type": "application/json"},
-        timeout=timeout,
-    )
+    settings = "Settings this driver offers:" in prompt
+    url = f"{base.rstrip('/')}/models/{model}:generateContent"
+    headers = {"x-goog-api-key": secret, "content-type": "application/json"}
+    reply = httpx.post(url, json=_gemini_body(model, parts, settings), headers=headers, timeout=timeout)
+    if settings and reply.status_code == 400:
+        reply = httpx.post(url, json={"contents": [{"parts": parts}]}, headers=headers, timeout=timeout)
     data = _json_body(reply, secret)
     try:
-        return str(data["candidates"][0]["content"]["parts"][0]["text"])
+        return _gemini_text(data)
     except (KeyError, IndexError, TypeError) as exc:
         raise JobError("The model did not return a usable answer.") from exc
 
@@ -360,6 +462,37 @@ def _json_body(reply: httpx.Response, secret: str) -> dict:
     return data
 
 
+def _json_objects(raw: str) -> list[str]:
+    """Each complete {...} object, including ones that follow a thought."""
+    found: list[str] = []
+    start = None
+    depth = 0
+    in_string = False
+    escape = False
+    for index, char in enumerate(raw):
+        if in_string:
+            if escape:
+                escape = False
+            elif char == "\\":
+                escape = True
+            elif char == '"':
+                in_string = False
+            continue
+        if char == '"':
+            in_string = True
+            continue
+        if char == "{":
+            if depth == 0:
+                start = index
+            depth += 1
+        elif char == "}" and depth:
+            depth -= 1
+            if depth == 0 and start is not None:
+                found.append(raw[start:index + 1])
+                start = None
+    return found
+
+
 def parse_model(text: str) -> dict[str, Any]:
     raw = str(text or "").strip()
     if raw.startswith("```"):
@@ -367,16 +500,20 @@ def parse_model(text: str) -> dict[str, Any]:
         raw = re.sub(r"```$", "", raw).strip()
     if "<" in raw and ("PrintTicket" in raw or "psf:" in raw or raw.startswith("<?xml")):
         raise JobError("The model returned printer XML. That answer was rejected.")
-    start, end = raw.find("{"), raw.rfind("}")
-    if start < 0 or end <= start:
-        raise JobError("The model did not return the expected settings.")
-    try:
-        data = json.loads(raw[start:end + 1])
-    except json.JSONDecodeError as exc:
-        raise JobError("The model did not return the expected settings.") from exc
-    if not isinstance(data, dict):
-        raise JobError("The model did not return the expected settings.")
-    return data
+    objects: list[dict[str, Any]] = []
+    for piece in _json_objects(raw):
+        try:
+            data = json.loads(piece)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(data, dict):
+            objects.append(data)
+    for data in objects:
+        if any(key in data for key in ("selected_features", "unsupported_requests", "human_summary")):
+            return data
+    if len(objects) == 1:
+        return objects[0]
+    raise JobError("The model did not return the expected settings.")
 
 
 def constrain(proposal: dict[str, Any], capability: dict[str, Any]) -> dict[str, Any]:
@@ -396,8 +533,10 @@ def constrain(proposal: dict[str, Any], capability: dict[str, Any]) -> dict[str,
     for item in proposal.get("selected_features") or []:
         if not isinstance(item, dict):
             continue
-        feature = printticket.local_name(str(item.get("feature") or ""))
-        option = printticket.local_name(str(item.get("option") or ""))
+        asked_feature = printticket.local_name(str(item.get("feature") or ""))
+        asked_option = printticket.local_name(str(item.get("option") or ""))
+        feature = asked_feature
+        option = asked_option
         reason = " ".join(str(item.get("reason") or "").split())
         if "<" in reason or "psf:" in reason:
             reason = ""
@@ -407,12 +546,14 @@ def constrain(proposal: dict[str, Any], capability: dict[str, Any]) -> dict[str,
             feature = folded.get(feature.casefold(), "")
             match = allowed.get(feature)
         if not match:
-            warnings.append(f"{feature or 'That setting'} is not on this driver.")
+            name = asked_feature or "That setting"
+            detail = f"{name}: {asked_option}" if asked_option else name
+            warnings.append(f"{detail} is not on this driver.")
             continue
         option_names = {name.casefold(): name for name in match}
         option = option_names.get(option.casefold(), option if option in match else "")
         if not option:
-            warnings.append(f"{labels.get(feature, feature)} does not offer that choice.")
+            warnings.append(f"{labels.get(feature, feature)} does not offer {asked_option or 'that choice'}.")
             continue
         if feature in seen:
             warnings.append(f"Only one choice is kept for {labels.get(feature, feature)}.")
@@ -469,6 +610,26 @@ def suggest(engine, printer_id: str, source: str, prompt: str, image: bytes | No
         raise JobError("Nothing in that description matches a setting on this driver.")
     engine.db.add_ai_log(printer_id, words, proposal["selected"], proposal["warnings"], has_screenshot=bool(image))
     proposal["capability"] = capability
+    return proposal
+
+
+def apply_described(engine, printer_id: str, source: str, prompt: str, image: bytes | None, queue_name: str) -> dict[str, Any]:
+    """Write every setting the description matched. Leave out anything this driver cannot do."""
+    proposal = suggest(engine, printer_id, source, prompt, image, queue_name)
+    selected = proposal["selected"]
+    if not selected:
+        proposal["done"] = []
+        proposal["applied"] = False
+        return proposal
+    result = update(engine, printer_id, source, selected)
+    proposal["done"] = result["selected"]
+    proposal["applied"] = True
+    if result.get("summary"):
+        proposal["summary"] = result["summary"]
+    for warning in result.get("warnings") or []:
+        if warning not in proposal["warnings"]:
+            proposal["warnings"].append(warning)
+    proposal["warnings"] = proposal["warnings"][:8]
     return proposal
 
 

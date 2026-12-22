@@ -65,6 +65,33 @@ export function bearerToken(header: string | null): string {
   return match?.[1] ?? "";
 }
 
+const LICENSE_CODE_LENGTH = 8;
+
+/** A short license code, stored as 8 characters and shown as LK-XXXX-XXXX. */
+export function newLicenseCode(): string {
+  const bytes = randomBytes(LICENSE_CODE_LENGTH);
+  let raw = "";
+  for (const byte of bytes) raw += ALPHABET[byte & 31];
+  return raw;
+}
+
+export function formatLicenseCode(raw: string): string {
+  const code = normalizeLicenseCode(raw);
+  return code ? `LK-${code.slice(0, 4)}-${code.slice(4)}` : "";
+}
+
+/** Eight Crockford characters, or "" when the text is not a license code. */
+export function normalizeLicenseCode(input: string): string {
+  let text = input.toUpperCase().replace(/[^0-9A-Z]/g, "");
+  if (text.startsWith("LK") && text.length === LICENSE_CODE_LENGTH + 2) text = text.slice(2);
+  text = text.replace(/O/g, "0").replace(/[IL]/g, "1");
+  if (text.length !== LICENSE_CODE_LENGTH) return "";
+  for (const ch of text) {
+    if (!ALPHABET.includes(ch)) return "";
+  }
+  return text;
+}
+
 export function sameText(a: string, b: string): boolean {
   const left = Buffer.from(a);
   const right = Buffer.from(b);

@@ -21,7 +21,6 @@ from .db import DB
 from .scans import SCAN_SUFFIXES, ensure_person_folder, inbound_password
 
 log = logging.getLogger("trakori.smtp")
-_server: asyncio.AbstractServer | None = None
 
 
 def config_host() -> str:
@@ -29,7 +28,8 @@ def config_host() -> str:
     return host_name()
 
 
-MAX_SCAN_BYTES = 25 * 1024 * 1024
+MAX_SCAN_BYTES = 80 * 1024 * 1024
+LINK_AFTER = 25 * 1024 * 1024
 
 
 def unstuff(lines: list[bytes]) -> bytes:
@@ -85,30 +85,22 @@ def _addresses(message, envelope: list[str] | None) -> list[str]:
     return found
 
 
-def _contacts_for(db: DB, message, envelope: list[str] | None) -> list[tuple[dict, str]]:
-    """Each address-book person the copier sent this scan to. A stranger is left out."""
-    matched: list[tuple[dict, str]] = []
-    seen: set[str] = set()
-    for email in _addresses(message, envelope):
-        contact = db.contact_by_email(email)
-        if contact is None:
-            continue
-        key = str(contact.get("id") or email)
-        if key in seen:
-            continue
-        seen.add(key)
-        matched.append((contact, email))
-    return matched
+def _contacts_for(db: DB, message, envelope: list[str] | None, copier_ip: str = "") -> tuple[list[tuple[dict, str]], list[str], list[str]]:
+    """Each allowed person, the addresses left out, and outside addresses to count."""
+    from .scanmode import classify
+    return classify(db, _addresses(message, envelope), copier_ip)
 
 
-def accept_message(raw: bytes, db: DB, envelope: list[str] | None = None) -> str:
-    """Save the scan for every address-book recipient. Sending happens afterward."""
+def accept_message(raw: bytes, db: DB, envelope: list[str] | None = None, copier_ip: str = "",
+                   notes: list[str] | None = None) -> str:
+    """Save the scan for every allowed recipient, then queue the email."""
+    from .scanmode import refusal, remember_outside, skip_note
     if len(raw) > MAX_SCAN_BYTES:
-        raise ValueError("That scan is larger than 25 MB.")
+        raise ValueError("That scan is larger than 80 MB. It was not saved.")
     message = message_from_bytes(raw)
-    people = _contacts_for(db, message, envelope)
+    people, skipped, outside = _contacts_for(db, message, envelope, copier_ip)
     if not people:
-        raise ValueError("That recipient is not in the address book.")
+        raise ValueError(refusal(db, _addresses(message, envelope)))
     saved = ""
     size = 0
     files: list[tuple[str, bytes]] = []
@@ -133,28 +125,34 @@ def accept_message(raw: bytes, db: DB, envelope: list[str] | None = None) -> str
             if not saved:
                 saved = str(target)
                 size = len(payload)
-    names = ", ".join(str(contact["full_name"]) for contact, _email in people)
-    recipients = [email for _contact, email in people]
-    provider = db.setting("mail_provider") or "none"
-    if provider == "none":
-        db.add_scan_log(
-            printer_id="", recipient_name=names, delivery_method="EMAIL",
-            file_path=saved, file_size_bytes=size, status="SUCCESS",
-        )
-        return saved
-    _rewrite_to(message, recipients)
-    from .config import data_dir
-    spool = data_dir() / "spool" / "scan-mail"
-    spool.mkdir(parents=True, exist_ok=True)
-    path = spool / f"{time.time_ns()}.eml"
-    path.write_bytes(message.as_bytes())
+    for email in outside:
+        remember_outside(db, copier_ip, email)
+    names = [str(contact["full_name"]) for contact, _email in people]
+    emails = [email for _contact, email in people]
+    note = skip_note(names, skipped, emailed=False)
+    if notes is not None and note:
+        notes.append(note)
     log_id = db.add_scan_log(
-        printer_id="", recipient_name=names, delivery_method="EMAIL",
-        file_path=saved, file_size_bytes=size, status="QUEUED",
+        printer_id=copier_ip, recipient_name=", ".join(names), delivery_method="EMAIL",
+        file_path=saved, file_size_bytes=size, status="QUEUED", error_message=note,
     )
-    db.queue_scan_mail(raw_path=str(path), recipients=", ".join(recipients), names=names, log_id=log_id)
-    _wake.set()
+    if saved and emails:
+        db.queue_scan_mail(raw_path=saved, recipients=", ".join(emails), names=", ".join(names), log_id=log_id)
+        wake()
     return saved
+
+
+def _link_message(recipients: list[str], folder_name: str):
+    message = EmailMessage()
+    message["To"] = ", ".join(recipients)
+    message["From"] = f"copier@{config_host()}"
+    message["Subject"] = "Scan"
+    message.set_content(
+        "This scan is too large to email. It is saved in TraKoRi on the office PC"
+        + (f", in {folder_name}" if folder_name else "")
+        + ". Open Scans on that PC to get it."
+    )
+    return message
 
 
 MAIL_KEYS = (
@@ -165,8 +163,8 @@ MAIL_KEYS = (
 
 def _draft(db: DB, values: dict[str, str]) -> dict[str, str]:
     provider = (values.get("provider") or "none").strip()
-    if provider not in {"none", "smtp", "m365", "gmail"}:
-        raise ValueError("Choose a mail provider.")
+    if provider not in {"smtp", "m365", "gmail"}:
+        raise ValueError("Choose the office mailbox.")
     draft = {key: (db.setting(key) or "") for key in MAIL_KEYS}
     draft["provider"] = provider
     for key in MAIL_KEYS:
@@ -186,9 +184,7 @@ def _draft(db: DB, values: dict[str, str]) -> dict[str, str]:
 def configure_mail(db: DB, values: dict[str, str]) -> str:
     draft = _draft(db, values)
     provider = draft["provider"]
-    if provider == "none":
-        note = "Scan mail will be kept in the inbox only."
-    elif provider == "smtp":
+    if provider == "smtp":
         _check_smtp_draft(draft)
         _send_test_smtp(draft)
         note = "Upstream mail accepted a test message."
@@ -255,45 +251,40 @@ _worker_started = False
 
 
 def deliver_pending(db: DB, now: float | None = None) -> int:
-    """Send saved scans. A failure stays on the Scans page and is tried again."""
-    if not _send_lock.acquire(blocking=False):
+    """Email queued closed-relay scans through TraKoRi Cloud. The file stays on this PC."""
+    from .scanrelay import ScanRelayError, send_scan
+    import os
+    if os.environ.get("TRAKORI_SCAN_SEND") == "0":
         return 0
-    try:
-        moment = time.time() if now is None else now
-        sent = 0
-        for row in db.due_scan_mail(moment):
-            db.x("UPDATE scan_mail SET status='SENDING' WHERE id=?", (row["id"],))
-            recipients = [part.strip() for part in str(row["recipients"]).split(",") if part.strip()]
+    stamp = time.time() if now is None else now
+    sent = 0
+    with _send_lock:
+        for row in db.due_scan_mail(stamp):
+            mail_id = int(row["id"])
+            db.x("UPDATE scan_mail SET status='SENDING' WHERE id=?", (mail_id,))
+            recipients = [item.strip() for item in str(row.get("recipients") or "").split(",") if item.strip()]
             try:
-                from pathlib import Path
-                message = message_from_bytes(Path(row["raw_path"]).read_bytes())
-                _relay(db, message, recipients)
-            except Exception as exc:
-                attempts = int(row["attempts"] or 0) + 1
-                delay = _RETRY_SECONDS[min(attempts - 1, len(_RETRY_SECONDS) - 1)]
+                cloud_id = send_scan(db, str(row.get("raw_path") or ""), recipients)
+            except (ScanRelayError, OSError, ValueError) as exc:
+                attempts = int(row.get("attempts") or 0) + 1
+                failed = attempts >= len(_RETRY_SECONDS)
+                wait = _RETRY_SECONDS[min(attempts, len(_RETRY_SECONDS)) - 1]
                 db.x(
-                    "UPDATE scan_mail SET status='FAILED', attempts=?, error_message=?, next_try=? WHERE id=?",
-                    (attempts, str(exc), moment + delay, row["id"]),
+                    "UPDATE scan_mail SET status=?, attempts=?, next_try=?, error_message=? WHERE id=?",
+                    ("FAILED" if failed else "QUEUED", attempts, stamp + wait, str(exc)[:400], mail_id),
                 )
                 if row.get("log_id"):
                     db.x(
-                        "UPDATE scan_logs SET status='FAILED', error_message=? WHERE id=?",
-                        (str(exc), row["log_id"]),
+                        "UPDATE scan_logs SET status=?, error_message=? WHERE id=?",
+                        ("FAILED" if failed else "QUEUED", str(exc)[:400], int(row["log_id"])),
                     )
-                log.warning("Scan mail for %s was not sent: %s", row.get("names") or "", exc)
                 continue
-            db.x("UPDATE scan_mail SET status='SUCCESS', error_message=NULL, next_try=0 WHERE id=?", (row["id"],))
+            db.x("UPDATE scan_mail SET status='SUCCESS', error_message=NULL WHERE id=?", (mail_id,))
+            db.remember_scan_mail_cloud(mail_id, cloud_id, "sent")
             if row.get("log_id"):
-                db.x("UPDATE scan_logs SET status='SUCCESS', error_message=NULL WHERE id=?", (row["log_id"],))
-            try:
-                from pathlib import Path
-                Path(row["raw_path"]).unlink(missing_ok=True)
-            except OSError:
-                pass
+                db.x("UPDATE scan_logs SET status='SUCCESS', error_message=NULL WHERE id=?", (int(row["log_id"]),))
             sent += 1
-        return sent
-    finally:
-        _send_lock.release()
+    return sent
 
 
 def _send_loop(db: DB) -> None:
@@ -304,6 +295,10 @@ def _send_loop(db: DB) -> None:
             deliver_pending(db)
         except Exception:
             log.exception("Scan mail could not be sent")
+
+
+def wake() -> None:
+    _wake.set()
 
 
 def start_worker(db: DB) -> None:
@@ -438,11 +433,24 @@ def _graph_token_values(tenant: str, client_id: str, secret: str) -> str:
     )
 
 
+_tokens: dict[str, tuple[str, float]] = {}
+
+
 def _access_token(url: str, form: dict[str, str]) -> str:
+    key = url + "\n" + str(form.get("client_id") or "")
+    cached = _tokens.get(key)
+    if cached and cached[1] > time.time() + 60:
+        return cached[0]
     body = _token_request(url, form)
     token = str(body.get("access_token") or "")
     if not token:
         raise ValueError("The mail provider did not return a token.")
+    try:
+        expires = int(body.get("expires_in") or 0)
+    except (TypeError, ValueError):
+        expires = 0
+    if expires > 120:
+        _tokens[key] = (token, time.time() + expires)
     return token
 
 
@@ -569,6 +577,14 @@ def _smtp_reply(text: str) -> bytes:
 
 
 async def _handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter, db: DB) -> None:
+    from .scanmode import copier_may_send, peer_allowed
+    peer = writer.get_extra_info("peername")
+    peer_ip = peer[0] if isinstance(peer, tuple) and peer else ""
+    if not peer_allowed(peer_ip):
+        writer.write(b"554 scan mail is only for this office\r\n")
+        await writer.drain()
+        writer.close()
+        return
     writer.write(f"220 {config_host()} TraKoRi scan relay\r\n".encode())
     await writer.drain()
     expected = inbound_password(db)
@@ -587,11 +603,15 @@ async def _handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter, db
             if collecting:
                 if line == b".\r\n":
                     if overflow:
-                        writer.write(b"552 scan is larger than 25 MB\r\n")
+                        writer.write(b"552 scan is larger than 80 MB\r\n")
                     else:
                         try:
-                            accept_message(unstuff(lines), db, recipients)
-                            writer.write(b"250 queued\r\n")
+                            notes: list[str] = []
+                            accept_message(unstuff(lines), db, recipients, peer_ip, notes)
+                            if notes:
+                                writer.write(_smtp_reply(notes[0]).replace(b"550 ", b"250 ", 1))
+                            else:
+                                writer.write(b"250 queued\r\n")
                         except ValueError as exc:
                             writer.write(_smtp_reply(str(exc)))
                     await writer.drain()
@@ -613,27 +633,45 @@ async def _handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter, db
                 authed = _password_ok(_b64(raw_line).decode("utf-8", "replace"), expected)
                 auth_step = ""
                 writer.write(b"235 ok\r\n" if authed else b"535 authentication failed\r\n")
+            elif auth_step == "plain":
+                _user, secret = _plain_parts(_b64(raw_line))
+                authed = _password_ok(secret, expected)
+                auth_step = ""
+                writer.write(b"235 ok\r\n" if authed else b"535 authentication failed\r\n")
             elif command.startswith("EHLO") or command.startswith("HELO"):
                 writer.write(f"250-{config_host()}\r\n250 AUTH PLAIN LOGIN\r\n".encode())
+            elif command == "STARTTLS":
+                writer.write(b"454 encryption is not available\r\n")
+            elif command.startswith("MAIL FROM"):
+                allowed = copier_may_send(db, peer_ip, authed)
+                writer.write(b"250 ok\r\n" if allowed else b"530 sign in first\r\n")
             elif command.startswith("AUTH PLAIN"):
-                _user, secret = _plain_parts(_b64(raw_line[10:].strip()))
-                authed = _password_ok(secret, expected)
-                writer.write(b"235 ok\r\n" if authed else b"535 authentication failed\r\n")
+                token = raw_line[10:].strip()
+                if not token:
+                    auth_step = "plain"
+                    writer.write(b"334 \r\n")
+                else:
+                    _user, secret = _plain_parts(_b64(token))
+                    authed = _password_ok(secret, expected)
+                    writer.write(b"235 ok\r\n" if authed else b"535 authentication failed\r\n")
             elif command.startswith("AUTH LOGIN"):
-                auth_step = "user"
-                writer.write(b"334 VXNlcm5hbWU6\r\n")
+                token = raw_line[10:].strip()
+                if token:
+                    auth_step = "pass"
+                    writer.write(b"334 UGFzc3dvcmQ6\r\n")
+                else:
+                    auth_step = "user"
+                    writer.write(b"334 VXNlcm5hbWU6\r\n")
             elif command.startswith("AUTH"):
                 writer.write(b"504 unsupported\r\n")
-            elif command.startswith("MAIL FROM"):
-                writer.write(b"250 ok\r\n" if authed else b"530 sign in first\r\n")
             elif command.startswith("RCPT TO"):
-                if not authed:
+                if not copier_may_send(db, peer_ip, authed):
                     writer.write(b"530 sign in first\r\n")
                 else:
                     recipients.append(raw_line.split(":", 1)[-1].strip())
                     writer.write(b"250 ok\r\n")
             elif command.startswith("DATA"):
-                if not authed:
+                if not copier_may_send(db, peer_ip, authed):
                     writer.write(b"530 sign in first\r\n")
                 elif not recipients:
                     writer.write(b"503 say who the scan is for\r\n")
@@ -660,31 +698,100 @@ async def _handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter, db
             pass
 
 
+_reload = threading.Event()
+_listen_started = False
+
+
+def _defender(db: DB, path: str) -> None:
+    """Ask Windows security to look at a scan before it is emailed."""
+    from pathlib import Path
+    from .config import is_windows, simulate
+    if simulate() or not is_windows() or not path:
+        return
+    file = Path(path)
+    if not file.is_file():
+        return
+    exe = Path(r"C:\Program Files\Windows Defender\MpCmdRun.exe")
+    if not exe.is_file():
+        db.set_setting("scan_defender_note", "Windows security is not on this PC, so outgoing scans are not checked.")
+        return
+    from .hidden import run as hidden_run
+    try:
+        done = hidden_run(
+            [str(exe), "-Scan", "-ScanType", "3", "-File", str(file)],
+            capture_output=True, text=True, timeout=20,
+        )
+    except (OSError, TimeoutError):
+        db.set_setting("scan_defender_note", "Windows security did not finish checking a scan. The email was still sent.")
+        log.warning("Windows security did not finish checking a scan.")
+        return
+    if done.returncode == 2:
+        raise ValueError("That scan was stopped by Windows security.")
+    db.set_setting("scan_defender_note", "")
+
+
 def start(db: DB) -> None:
-    global _server
+    """Open the scan port when the office asked TraKoRi to receive scans."""
+    global _listen_started
     if simulate():
         return
     start_worker(db)
-    if _server is not None:
+    _reload.set()
+    if _listen_started:
         return
+    _listen_started = True
+    threading.Thread(target=_listen_loop, args=(db,), name="trakori-scan-mail", daemon=True).start()
 
-    def run() -> None:
-        global _server
+
+def _listen_loop(db: DB) -> None:
+    from .scanmode import chosen_port, listening, port_order, sync_firewall
+    while True:
+        _reload.clear()
+        if not listening(db):
+            sync_firewall(db, chosen_port(db), False)
+            db.set_setting("scan_port_active", "")
+            db.set_setting("scan_listen_error", "")
+            _reload.wait()
+            continue
+        preferred = chosen_port(db)
         loop = asyncio.new_event_loop()
         asyncio.set_event_loop(loop)
-
-        async def serve() -> None:
-            global _server
+        server = None
+        bound = 0
+        for port in port_order(preferred):
             try:
-                _server = await asyncio.start_server(
-                    lambda r, w: _handle(r, w, db), "0.0.0.0", 2525,
-                )
-                log.info("Scan mail is listening on port 2525")
-                async with _server:
-                    await _server.serve_forever()
+                server = loop.run_until_complete(asyncio.start_server(
+                    lambda r, w: _handle(r, w, db), "0.0.0.0", port,
+                ))
+                bound = port
+                break
             except OSError as exc:
-                log.warning("Scan mail did not start: %s", exc)
+                log.warning("Scan mail could not use port %s: %s", port, exc)
+        if server is None:
+            db.set_setting("scan_listen_error", "Ports 2525 and 25 are already in use.")
+            db.log("Scan mail did not start. Ports 2525 and 25 are already in use.", level="error")
+            loop.close()
+            _reload.wait(30)
+            continue
+        db.set_setting("scan_port_active", str(bound))
+        sync_firewall(db, bound, True)
+        if bound != preferred:
+            text = f"Port {preferred} is already in use. Scan mail is listening on port {bound}."
+            db.set_setting("scan_listen_error", text)
+            db.log(text)
+        else:
+            db.set_setting("scan_listen_error", "")
+        log.info("Scan mail is listening on port %s", bound)
 
-        loop.run_until_complete(serve())
+        async def until_reload(current=server) -> None:
+            while not _reload.is_set():
+                await asyncio.sleep(1)
+                if not current.sockets:
+                    break
+            current.close()
+            await current.wait_closed()
 
-    threading.Thread(target=run, name="trakori-scan-mail", daemon=True).start()
+        try:
+            loop.run_until_complete(until_reload())
+        finally:
+            loop.close()

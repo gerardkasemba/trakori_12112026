@@ -29,21 +29,42 @@ def mac_script(host: str, port: int, queues: list[tuple[str, str]]) -> str:
         f"HOST={_sh(host)}",
         f"PORT={int(port)}",
         "added=0",
+        "kept=0",
     ]
     for share, label in queues:
+        uri = f"ipp://{host}:631/printers/{share}"
+        quoted = _sh(share)
+        lines.append(f"current=$(lpstat -v {quoted} 2>/dev/null || true)")
+        lines.append(f'if [ -n "$current" ] && ! printf %s "$current" | grep -F -q {_sh(uri)}; then')
+        lines.append("  kept=$((kept + 1))")
+        lines.append("else")
         lines.append(
-            "lpadmin -p "
-            + _sh(share)
+            "  lpadmin -p "
+            + quoted
             + " -D "
             + _sh(label)
             + " -E -v "
-            + _sh(f"ipp://{host}:631/printers/{share}")
+            + _sh(uri)
             + " -m everywhere"
         )
-        lines.append("added=$((added + 1))")
-    lines.append('if [ "$added" -eq 0 ]; then')
+        lines.append("  added=$((added + 1))")
+        lines.append("fi")
+    lines.append('if [ "$added" -eq 0 ] && [ "$kept" -eq 0 ]; then')
     lines.append(
         "osascript -e 'display dialog \"No shared printer is ready on the TraKoRi host yet.\" "
+        "buttons {\"OK\"} default button \"OK\" with title \"TraKoRi\"'"
+    )
+    lines.append('elif [ "$kept" -gt 0 ] && [ "$added" -gt 0 ]; then')
+    lines.append(
+        "osascript -e 'display dialog \"TraKoRi added the new shared printers. "
+        "A printer that was already on this Mac with the same name was left as it is. "
+        "It does not stay running.\" "
+        "buttons {\"OK\"} default button \"OK\" with title \"TraKoRi\"'"
+    )
+    lines.append('elif [ "$kept" -gt 0 ]; then')
+    lines.append(
+        "osascript -e 'display dialog \"TraKoRi left a printer that was already on this Mac with the same name. "
+        "It does not stay running.\" "
         "buttons {\"OK\"} default button \"OK\" with title \"TraKoRi\"'"
     )
     lines.append("else")
@@ -291,10 +312,16 @@ def _cpio_odc(files: list[tuple[str, bytes, int]]) -> bytes:
     out = bytearray()
     for index, (name, data, mode) in enumerate(files, start=1):
         raw_name = name.encode("utf-8") + b"\x00"
-        header = f"{0o070707:06o}{0:06o}{index:06o}{mode:06o}{0:06o}{80:06o}{1:06o}{0:06o}{0:06o}{len(raw_name):06o}{len(data):06o}".encode("ascii")
+        header = (
+            f"{0o070707:06o}{0:06o}{index:06o}{mode:06o}{0:06o}{0:06o}{1:06o}{0:06o}"
+            f"{0:011o}{len(raw_name):06o}{len(data):011o}"
+        ).encode("ascii")
         out += header + raw_name + data
     trailer = b"TRAILER!!!\x00"
-    out += f"{0o070707:06o}{0:06o}{0:06o}{0:06o}{0:06o}{0:06o}{1:06o}{0:06o}{0:06o}{len(trailer):06o}{0:06o}".encode("ascii")
+    out += (
+        f"{0o070707:06o}{0:06o}{0:06o}{0:06o}{0:06o}{0:06o}{1:06o}{0:06o}"
+        f"{0:011o}{len(trailer):06o}{0:011o}"
+    ).encode("ascii")
     out += trailer
     return bytes(out)
 
@@ -404,30 +431,27 @@ def _xar(parts: list[tuple[str, bytes]]) -> bytes:
 
 
 def build_pkg(launcher: str) -> bytes:
-    """A flat installer that puts TraKoRi-Connect on the Mac and runs it once."""
+    """A flat installer that puts one file in TraKoRi's folder and runs it once.
+
+    The payload is only that file. It does not include / or /Library, so the
+    installer cannot change those folders.
+    """
     script = launcher.encode("utf-8")
     payload_files = [
-        (".", b"", 0o040755),
-        ("./Library", b"", 0o040755),
-        ("./Library/Application Support", b"", 0o040755),
-        ("./Library/Application Support/TraKoRi", b"", 0o040755),
-        ("./Library/Application Support/TraKoRi/TraKoRi-Connect.command", script, 0o100755),
+        ("./TraKoRi-Connect.command", script, 0o100755),
     ]
     payload = _gzip(_cpio_odc(payload_files))
     post = b"#!/bin/bash\n\"/Library/Application Support/TraKoRi/TraKoRi-Connect.command\"\n"
     scripts = _gzip(_cpio_odc([("./postinstall", post, 0o100755)]))
     chain = [
         (".", 0o040755, 0, 0),
-        ("Library", 0o040755, 0, 1),
-        ("Application Support", 0o040755, 0, 2),
-        ("TraKoRi", 0o040755, 0, 3),
-        ("TraKoRi-Connect.command", 0o100755, len(script), 4),
+        ("TraKoRi-Connect.command", 0o100755, len(script), 1),
     ]
     bom = _bom(chain)
     info = (
         '<?xml version="1.0" encoding="utf-8"?>\n'
         '<pkg-info format-version="2" identifier="com.trakori.connect" version="1.0" '
-        'install-location="/" auth="root">\n'
+        'install-location="/Library/Application Support/TraKoRi" auth="root">\n'
         f'  <payload installKBytes="{max(1, (len(script) + 1023) // 1024)}" numberOfFiles="{len(chain)}"/>\n'
         "  <scripts><postinstall file=\"./postinstall\"/></scripts>\n"
         "</pkg-info>\n"

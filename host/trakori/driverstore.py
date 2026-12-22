@@ -38,6 +38,8 @@ def cached_packages() -> list[dict[str, str]]:
         if len(rel.parts) < 2 or rel.parts[0].lower() == "incoming":
             continue
         ident = f"{rel.parts[0]}/{rel.parts[1]}"
+        leaf = rel.parts[1].lower()
+        kind = "pool" if leaf == "trakori" else "copier" if leaf.startswith("copier-") else "saved"
         rank = (_arch_rank(Path(path)), _kind_rank(Path(path)))
         current = grouped.get(ident)
         if current and current[0] >= rank:
@@ -46,6 +48,7 @@ def cached_packages() -> list[dict[str, str]]:
         grouped[ident] = (rank, {
             "id": ident,
             "brand": rel.parts[0],
+            "kind": kind,
             "label": _preferred_name(names) or rel.parts[1],
         })
     rows = [item[1] for item in grouped.values()]
@@ -118,8 +121,12 @@ def _remove_locked(dest: Path) -> None:
         raise DriverError(message)
 
 
-def stage_upload(filename: str, payload: bytes) -> dict[str, object]:
-    """Save a Windows driver package on this PC. Create shared printer installs it later."""
+def stage_upload(filename: str, payload: bytes, *, folder: str = "", brand: str = "") -> dict[str, object]:
+    """Save a Windows driver package on this PC. Create shared printer installs it later.
+
+    folder is the cache directory under the brand. trakori is the admin pool.
+    copier-<id> is one copier's own file. An empty folder uses the package's own name.
+    """
     import tempfile
     work = Path(tempfile.mkdtemp(prefix="trakori-driver-"))
     try:
@@ -130,8 +137,13 @@ def stage_upload(filename: str, payload: bytes) -> dict[str, object]:
         info = winpackages.inspect_file(package)
         if not info:
             raise DriverError(_reject_message(target))
-        brand = str(info["brand"]).replace("/", "-").replace(" ", "")
-        dest = cache_root() / brand / str(info["id"])
+        leaf = folder.strip().replace("\\", "/").strip("/")
+        if "/" in leaf or leaf.lower() in {"incoming", ".", ".."}:
+            raise DriverError("That driver folder is not allowed.")
+        brand_name = (brand or str(info["brand"])).replace("/", "-").replace(" ", "")
+        if not brand_name or brand_name in {".", ".."}:
+            raise DriverError("That driver has no brand.")
+        dest = cache_root() / brand_name / (leaf or str(info["id"]))
         built = work / "package"
         built.mkdir()
         if _is_zip(package):
@@ -154,6 +166,26 @@ def stage_upload(filename: str, payload: bytes) -> dict[str, object]:
         return info
     finally:
         shutil.rmtree(work, ignore_errors=True)
+
+
+def stage_pool(brand: str, filename: str, payload: bytes) -> dict[str, object]:
+    """Save the TraKoRi driver for one brand. A copier's own file is left where it is."""
+    return stage_upload(filename, payload, folder="trakori", brand=brand)
+
+
+def stage_copier(printer_id: str, brand: str, filename: str, payload: bytes) -> dict[str, object]:
+    """Save a driver for one copier. It does not replace the TraKoRi driver."""
+    safe = "".join(ch for ch in str(printer_id) if ch.isalnum() or ch in "_-")[:80]
+    if not safe:
+        raise DriverError("That copier is not on this host.")
+    return stage_upload(filename, payload, folder=f"copier-{safe}", brand=brand)
+
+
+def copier_folder(printer_id: str, brand: str) -> str:
+    """The cache path stored on the copier, relative to the driver cache."""
+    safe = "".join(ch for ch in str(printer_id) if ch.isalnum() or ch in "_-")[:80]
+    key = (brand or "").replace("/", "-").replace(" ", "")
+    return f"{key}/copier-{safe}"
 
 
 def _reject_message(target: Path) -> str:
@@ -596,12 +628,35 @@ def match_saved(folder: Path, printer: dict[str, object]) -> tuple[str, str] | N
 
 
 def choose(printer: dict[str, object]) -> dict[str, object] | None:
-    """The uploaded package Windows should attach to this copier, if one is on this PC."""
+    """The driver Windows should attach to this copier.
+
+    A file uploaded for this copier wins. Otherwise the TraKoRi driver for the brand wins.
+    Another copier's file is never used. A driver saved on this PC is used when TraKoRi
+    does not have that brand.
+    """
     packages = [package for package in _packages() if _usable_print_inf(package.get("path"))]
     # Canon ships a second INF under etc. It is not the driver Windows installs.
     real = [package for package in packages if "/etc/" not in _path_key(package.get("path"))]
     if real:
         packages = real
+    own = str(printer.get("driver_file") or "").replace("\\", "/").strip("/")
+    if own:
+        found = _best([package for package in packages if _under(package, own)], printer)
+        if found:
+            found["source"] = "copier"
+        return found
+    general = [package for package in packages if _role(package) != "copier"]
+    found = _best([package for package in general if _role(package) == "pool"], printer)
+    if found:
+        found["source"] = "pool"
+        return found
+    found = _best([package for package in general if _role(package) != "pool"], printer)
+    if found:
+        found["source"] = "saved"
+    return found
+
+
+def _best(packages: list[dict[str, object]], printer: dict[str, object]) -> dict[str, object] | None:
     model = str(printer.get("model") or "")
     brand = str(printer.get("brand") or "")
     best: dict[str, object] | None = None
@@ -615,6 +670,28 @@ def choose(printer: dict[str, object]) -> dict[str, object] | None:
             best = candidate
             best_score = score
     return best
+
+
+def _cache_rel(path: object) -> str:
+    try:
+        return Path(str(path)).resolve().relative_to(cache_root().resolve()).as_posix()
+    except (OSError, ValueError):
+        return _path_key(path)
+
+
+def _under(package: dict[str, object], folder: str) -> bool:
+    rel = _cache_rel(package.get("path")).lower()
+    own = folder.lower()
+    return rel == own or rel.startswith(own + "/")
+
+
+def _role(package: dict[str, object]) -> str:
+    parts = _cache_rel(package.get("path")).split("/")
+    if len(parts) >= 2 and parts[1].lower() == "trakori":
+        return "pool"
+    if len(parts) >= 2 and parts[1].lower().startswith("copier-"):
+        return "copier"
+    return "saved"
 
 
 def run_elevated(script: str, *, cancelled: str = "", timeout_ms: int = 120000) -> tuple[bool, str]:

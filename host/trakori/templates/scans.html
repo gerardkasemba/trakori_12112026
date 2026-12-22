@@ -1,144 +1,442 @@
 {% extends "base.html" %}
 {% block title %}Scans · TraKoRi{% endblock %}
 {% block content %}
-<section class="hero">
-  <div>
-    <p class="eyebrow">On this PC</p>
-    <h1>Scans</h1>
-    <p>An email scan shows up in the inbox below. A network folder sends the file to that person's computer instead.</p>
+{% set scan_mail = scan_mail or {} %}
+{% set scan_rows = scan_rows or [] %}
+{% set scan_people = scan_people or [] %}
+{% set scan_counts = scan_counts or {} %}
+{% set page_tab = page_tab if page_tab in ["inbox", "open", "closed"] else "inbox" %}
+{% set supported_brands = ["Kyocera", "Canon", "Ricoh", "HP", "Lexmark", "Toshiba", "Copystar", "UTAX", "Triumph-Adler", "Savin", "Lanier", "Gestetner", "Nashuatec", "Rex-Rotary", "Infotec", "FUJIFILM"] %}
+<section class="w-full">
+  <div class="mb-5">
+    <h1 class="text-2xl font-bold text-ink">Scan to email</h1>
+    <p class="text-muted mt-1 max-w-3xl">Your copiers hand scans to TraKoRi, which delivers them reliably. Open relay is Copier mail settings: the copier emails with its own mail server. Closed relay is TraKoRi receiving the scan, saving it here, and emailing it.</p>
   </div>
-</section>
-{% if notice %}<p class="flash {{ 'bad' if notice_bad else '' }}">{{ notice }}</p>{% endif %}
-<section class="panel">
-  <h2>Copier SMTP</h2>
-  <p>Choose one copier. The copier username and password sign in on that copier. They are not the mail account. Pull reads the SMTP settings. Send writes the settings on this page. Test SMTP checks the server, port, and mail password here. It sends one short message to the reply address and does not change the copier.</p>
-  {% if copiers %}
-  <form class="field-grid" method="post" action="/scans/copier-smtp">
-    <label>Copier
-      <select name="printer_id" required>
-        <option value="">Choose a copier</option>
-        {% for copier in copiers %}
-        <option value="{{ copier.id }}">{{ copier.brand }} {{ copier.model }} · {{ copier.ip_address }}</option>
-        {% endfor %}
-      </select>
-    </label>
-    <label>Copier username <input name="admin_user" value="{{ admin_user }}" autocomplete="off"></label>
-    <label>Copier password <input name="admin_password" type="password" autocomplete="off" placeholder="Blank tries the factory password"></label>
-    <label><input type="checkbox" name="accept_cert" value="on"> Accept the copier's new certificate</label>
-    <label>SMTP server <input name="smtp_host" value="{{ copier_smtp_host }}" placeholder="smtp.office365.com"></label>
-    <label>Port <input name="smtp_port" value="{{ copier_smtp_port }}" placeholder="587"></label>
-    <label>Security <input name="smtp_security" value="{{ copier_smtp_security }}" placeholder="Required"></label>
-    <label>Reply address <input name="smtp_reply" value="{{ copier_smtp_reply }}" placeholder="scanner@company.com"></label>
-    <label>Username <input name="smtp_user" value="{{ copier_smtp_user }}"></label>
-    <label>Password
-      <span class="secret-row">
-        <input name="smtp_password" type="password" value="{{ copier_smtp_password }}" autocomplete="new-password" placeholder="{% if copier_smtp_password_set and not copier_smtp_password %}Saved on the copier. Type a new one to replace it{% endif %}">
-        <button class="btn quiet" type="button" data-toggle-secret>Show</button>
-      </span>
-    </label>
-    <label>Sign-in <input name="smtp_auth" value="{{ copier_smtp_auth }}" placeholder="No authentication"></label>
-    <div class="form-actions">
-      <button class="btn" type="submit">Send to copier</button>
-      <button class="btn quiet" type="submit" formaction="/scans/copier-smtp/pull">Pull from copier</button>
-      <button class="btn quiet" type="submit" formaction="/scans/copier-smtp/test"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v=52#mail"/></svg>Test SMTP</button>
-    </div>
-  </form>
-  {% else %}
-  <p>No copier is on this host yet. Scan the network, then choose one here.</p>
-  {% endif %}
-</section>
-{% if failed_mail %}
-<section class="panel">
-  <h2>Mail that did not send</h2>
-  <p class="note">The scan is in the person's folder. TraKoRi will try to send the email again.</p>
-  <ul class="log">
-    {% for item in failed_mail %}
-    <li>{{ item.names }} · try {{ item.attempts }}{% if item.error_message %} · {{ item.error_message }}{% endif %}</li>
-    {% endfor %}
-  </ul>
-</section>
-{% endif %}
-<section class="panel">
-  <div class="panel-head">
-    <h2>Inbox</h2>
-    {% if groups %}<a href="/address-book">Address book</a>{% endif %}
-  </div>
-  {% if groups %}
-  {% set ready = groups | selectattr("files") | list %}
-  {% set waiting = groups | rejectattr("files") | list %}
-  <p class="note">{{ ready|length }} with scans · {{ waiting|length }} waiting. People without a scan stay on one line.</p>
-  {% if groups|length > 6 %}
-  <div class="people-tools">
-    <input id="inbox-filter" type="search" placeholder="Find a person" aria-label="Find a person">
-  </div>
-  {% endif %}
-  {% if ready %}
-  <div class="people-list inbox-ready">
-    {% for group in ready %}
-    <article class="person inbox-person" data-find="{{ group.name }} {{ group.email }}">
-      <div>
-        <strong>{{ group.name }}</strong>
-        <span class="where">{{ group.email }} · {{ group.files|length }} file{{ "" if group.files|length == 1 else "s" }}</span>
-        {% for file in group.files %}
-        <div class="scan-file">
-          {% if previews %}<img src="/api/scans/thumbnail/{{ group.folder }}/{{ file.name }}" alt="">{% endif %}
-          <p><a href="/api/scans/download/{{ group.folder }}/{{ file.name }}">{{ file.name }}</a></p>
-        </div>
-        {% endfor %}
-      </div>
-    </article>
-    {% endfor %}
-  </div>
-  {% endif %}
-  {% if waiting %}
-  <div class="people-list">
-    {% for group in waiting %}
-    <article class="person inbox-person" data-find="{{ group.name }} {{ group.email }} {{ group.network }}">
-      <div>
-        <strong>{{ group.name }}</strong>
-        {% if group.destination == "both" %}
-        <span class="where">{{ group.email }} · Network folder {{ group.network }} · no scans yet</span>
-        {% elif group.destination == "smb" %}
-        <span class="where">Network folder {{ group.network }}</span>
+
+  <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-5">
+    <div class="bg-surface border border-line rounded-2xl p-5">
+      <div class="text-[11px] uppercase tracking-wide text-muted">Sending as</div>
+      <div class="mt-1.5 flex items-center gap-2 flex-wrap">
+        <span class="text-lg font-semibold text-ink">{{ scan_mail.fromDisplay or "this office" }} &lt;{{ scan_mail.fromAddress or scan_mail.managedAddress or "the TraKoRi address" }}&gt;</span>
+        {% if scan_mail.sendMode == "native" %}
+        <span class="inline-flex items-center rounded-full bg-good-bg text-good px-2 py-0.5 text-[11px] font-semibold">Office domain</span>
         {% else %}
-        <span class="where">{{ group.email }} · no scans yet</span>
+        <span class="inline-flex items-center rounded-full bg-raised border border-line text-muted px-2 py-0.5 text-[11px] font-semibold">TraKoRi address</span>
         {% endif %}
       </div>
-    </article>
-    {% endfor %}
-  </div>
-  {% endif %}
-  {% else %}
-  <p>Add someone in the address book. Scans for them show up here.</p>
-  {% endif %}
-</section>
-<section class="panel">
-  <h2>Outgoing mail</h2>
-  <p>Leave this on “Keep in the inbox” until a mail account is ready. Microsoft 365 and Google are checked when you save. The copier itself stays on plain port 2525.</p>
-  <form class="field-grid" method="post" action="/scans/mail">
-    <label>Provider
-      <select name="provider">
-        <option value="none" {% if mail_provider == 'none' %}selected{% endif %}>Keep in the inbox</option>
-        <option value="smtp" {% if mail_provider == 'smtp' %}selected{% endif %}>Company mail server, port 587</option>
-        <option value="m365" {% if mail_provider == 'm365' %}selected{% endif %}>Microsoft 365</option>
-        <option value="gmail" {% if mail_provider == 'gmail' %}selected{% endif %}>Google Workspace</option>
-      </select>
-    </label>
-    <label>Send as <input name="mail_from" value="{{ mail_from }}" placeholder="scanner@company.com"></label>
-    <label>Mail server <input name="smtp_host" value="{{ mail_host }}" placeholder="smtp.office365.com"></label>
-    <label>Port <input name="smtp_port" value="{{ mail_port }}"></label>
-    <label>Mail user <input name="smtp_user" value="{{ mail_user }}"></label>
-    <label>Mail password <input name="smtp_password" type="password" autocomplete="new-password" placeholder="{% if mail_saved %}Saved. Type a new one to replace it{% endif %}"></label>
-    <label>Microsoft tenant <input name="m365_tenant"></label>
-    <label>Microsoft client <input name="m365_client"></label>
-    <label>Microsoft secret <input name="m365_secret" type="password" autocomplete="new-password"></label>
-    <label>Google client <input name="gmail_client"></label>
-    <label>Google secret <input name="gmail_secret" type="password" autocomplete="new-password"></label>
-    <label>Google refresh token <input name="gmail_refresh" type="password" autocomplete="new-password"></label>
-    <div class="form-actions">
-      <button class="btn" type="submit">Save mail</button>
+      <p class="text-sm text-muted mt-2">Verify your office domain under <span class="text-ink font-medium">Closed relay</span> to send from your own address instead.</p>
     </div>
-  </form>
+    <div class="bg-surface border border-line rounded-2xl p-5">
+      <div class="text-[11px] uppercase tracking-wide text-muted mb-2.5">Fully supported machines</div>
+      <div class="flex flex-wrap gap-2">
+        {% for brand in supported_brands %}
+        <span class="inline-flex items-center gap-2 rounded-full bg-surface border border-line pl-1 pr-3 py-1">
+          <span class="w-6 h-6 rounded-full grid place-items-center text-[11px] font-bold font-display bg-accent-soft text-accent">{{ brand[:1] }}</span>
+          <span class="text-sm font-medium text-ink">{{ brand }}</span>
+        </span>
+        {% endfor %}
+      </div>
+      <p class="text-xs text-muted mt-2.5">TraKoRi can read and write the mail settings on these machines, then point them here for closed relay. A Xerox address book is fully supported. Other copiers can still send a scan if their mail settings are typed on the copier.</p>
+    </div>
+  </div>
+
+  {% if notice %}<p class="flash {{ 'bad' if notice_bad else '' }} mb-4">{{ notice }}</p>{% endif %}
+
+  <div class="inline-flex bg-raised border border-line rounded-lg p-1 mb-5" data-segscan>
+    <button class="seg {{ 'seg-on' if page_tab == 'inbox' else '' }}" type="button" data-stab="inbox">Scans</button>
+    <button class="seg {{ 'seg-on' if page_tab == 'open' else '' }}" type="button" data-stab="open">Open relay</button>
+    <button class="seg {{ 'seg-on' if page_tab == 'closed' else '' }}" type="button" data-stab="closed">Closed relay</button>
+  </div>
+
+  <div class="spanel {{ 'spanel-on' if page_tab == 'inbox' else '' }}" data-spanel="inbox" id="inbox">
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
+      <div class="bg-surface border border-line rounded-2xl p-4">
+        <div class="text-[11px] uppercase tracking-wide text-muted">Scans</div>
+        <div class="mt-1 text-2xl font-bold text-ink font-display">{{ scan_counts.all or 0 }}</div>
+      </div>
+      <div class="bg-surface border border-line rounded-2xl p-4">
+        <div class="text-[11px] uppercase tracking-wide text-muted">Sending</div>
+        <div class="mt-1 text-2xl font-bold text-ink font-display">{{ scan_counts.sending or 0 }}</div>
+      </div>
+      <div class="bg-surface border border-line rounded-2xl p-4">
+        <div class="text-[11px] uppercase tracking-wide text-muted">Sent or delivered</div>
+        <div class="mt-1 text-2xl font-bold text-ink font-display">{{ scan_counts.sent or 0 }}</div>
+      </div>
+      <div class="bg-surface border border-line rounded-2xl p-4">
+        <div class="text-[11px] uppercase tracking-wide text-muted">Needs attention</div>
+        <div class="mt-1 text-2xl font-bold text-ink font-display">{{ scan_counts.failed or 0 }}</div>
+      </div>
+    </div>
+
+    <div class="bg-surface border border-line rounded-2xl p-5">
+      <div class="flex items-end justify-between gap-3 flex-wrap mb-4">
+        <div>
+          <h2 class="text-base font-semibold text-ink">Scans</h2>
+          <p class="text-sm text-muted mt-0.5">Each row is one scan. Email scans show mail status. Folder scans are the files saved on that computer.</p>
+        </div>
+        <p class="text-sm text-muted" id="scan-shown">{% if scan_rows %}{{ scan_rows|length }} {{ 'scan' if scan_rows|length == 1 else 'scans' }}{% else %}No scans yet{% endif %}</p>
+      </div>
+
+      {% if failed_mail %}
+      <form method="post" action="/scans/mail/resend" class="mb-4 rounded-xl border border-line bg-bad-bg px-4 py-3 flex items-center justify-between gap-3 flex-wrap">
+        <p class="text-sm text-ink">{{ failed_mail|length }} {{ 'scan' if failed_mail|length == 1 else 'scans' }} did not send.</p>
+        <button class="rounded-lg bg-accent text-accent-ink px-3 py-2 text-sm font-semibold hover:bg-accent-dark" type="submit">Send again</button>
+      </form>
+      {% endif %}
+
+      <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 mb-4" data-scan-filters>
+        <label class="relative block">
+          <span class="sr-only">Find a scan</span>
+          <svg class="absolute left-3 top-1/2 -translate-y-1/2 text-muted" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3-3"/></svg>
+          <input id="scan-search" type="search" placeholder="Find a scan, person, or file" aria-label="Find a scan" class="w-full bg-raised border border-line rounded-lg pl-9 pr-3 py-2 text-sm text-ink placeholder:text-muted">
+        </label>
+        <label>
+          <span class="sr-only">Person</span>
+          <select id="scan-person" aria-label="Person" class="w-full bg-raised border border-line rounded-lg px-3 py-2 text-sm text-ink">
+            <option value="">Every person</option>
+            {% for name in scan_people %}
+            <option value="{{ name }}">{{ name }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>
+          <span class="sr-only">Status</span>
+          <select id="scan-status" aria-label="Status" class="w-full bg-raised border border-line rounded-lg px-3 py-2 text-sm text-ink">
+            <option value="">Every status</option>
+            <option value="sending">Sending</option>
+            <option value="sent">Sent to the mail service</option>
+            <option value="delivered">Delivered</option>
+            <option value="delayed">Delayed</option>
+            <option value="saved">Saved on this PC</option>
+            <option value="folder">Saved to folder</option>
+            <option value="failed">Failed, bounced, or spam</option>
+          </select>
+        </label>
+        <label>
+          <span class="sr-only">When</span>
+          <select id="scan-when" aria-label="When" class="w-full bg-raised border border-line rounded-lg px-3 py-2 text-sm text-ink">
+            <option value="">Any time</option>
+            <option value="0">Today</option>
+            <option value="7">Last 7 days</option>
+            <option value="30">Last 30 days</option>
+          </select>
+        </label>
+        <label>
+          <span class="sr-only">Delivery</span>
+          <select id="scan-method" aria-label="Delivery" class="w-full bg-raised border border-line rounded-lg px-3 py-2 text-sm text-ink">
+            <option value="">Email and folder</option>
+            <option value="email">Email</option>
+            <option value="folder">Folder</option>
+          </select>
+        </label>
+      </div>
+
+      {% if scan_rows %}
+      <div class="overflow-x-auto -mx-5">
+        <table class="w-full text-sm">
+          <thead>
+            <tr class="text-left text-muted border-y border-line">
+              <th class="font-semibold px-5 py-3 whitespace-nowrap">When</th>
+              <th class="font-semibold px-5 py-3 whitespace-nowrap">Person</th>
+              <th class="font-semibold px-5 py-3 whitespace-nowrap">File</th>
+              <th class="font-semibold px-5 py-3 whitespace-nowrap">Delivery</th>
+              <th class="font-semibold px-5 py-3 whitespace-nowrap">Status</th>
+              <th class="font-semibold px-5 py-3 text-right whitespace-nowrap"><span class="sr-only">Open</span></th>
+            </tr>
+          </thead>
+          <tbody id="scan-list" class="divide-y divide-line">
+            {% for row in scan_rows %}
+            <tr class="scan-row hover:bg-raised" data-find="{{ row.find }}" data-person="{{ row.person }}" data-status="{{ row.status_key }}" data-method="{{ row.method_key }}" data-age="{{ row.age_days }}">
+              <td class="px-5 py-3 text-muted whitespace-nowrap" style="font-variant-numeric:tabular-nums">{{ row.when or "—" }}</td>
+              <td class="px-5 py-3">
+                <div class="font-medium text-ink">{{ row.person }}</div>
+                {% if row.email %}<div class="text-xs text-muted">{{ row.email }}</div>{% endif %}
+                {% if row.place %}<div class="text-xs text-muted">{{ row.place }}</div>{% endif %}
+              </td>
+              <td class="px-5 py-3">
+                <div class="flex items-center gap-3 min-w-0">
+                  {% if previews and row.thumb %}
+                  <img src="{{ row.thumb }}" alt="" class="w-10 h-10 rounded-lg object-cover border border-line bg-raised shrink-0">
+                  {% endif %}
+                  <div class="min-w-0">
+                    <div class="font-medium text-ink truncate">{{ row.filename }}</div>
+                    {% if row.size_label %}<div class="text-xs text-muted">{{ row.size_label }}</div>{% endif %}
+                  </div>
+                </div>
+              </td>
+              <td class="px-5 py-3 text-muted whitespace-nowrap">{{ row.method }}</td>
+              <td class="px-5 py-3">
+                {% if row.status_key in ["delivered", "folder", "saved"] %}
+                <span class="inline-flex items-center rounded-full bg-good-bg text-good px-2 py-0.5 text-[11px] font-semibold">{{ row.status_label }}</span>
+                {% elif row.status_key in ["failed", "bounced", "spam"] %}
+                <span class="inline-flex items-center rounded-full bg-bad-bg text-bad px-2 py-0.5 text-[11px] font-semibold">{{ row.status_label }}</span>
+                {% else %}
+                <span class="inline-flex items-center rounded-full bg-warn-bg text-warn px-2 py-0.5 text-[11px] font-semibold">{{ row.status_label }}</span>
+                {% endif %}
+                {% if row.error %}<div class="text-xs text-muted mt-1 max-w-xs">{{ row.error }}</div>{% endif %}
+              </td>
+              <td class="px-5 py-3 text-right whitespace-nowrap">
+                {% if row.download %}
+                <a class="text-sm text-accent font-medium hover:underline" href="{{ row.download }}">Open</a>
+                {% else %}
+                <span class="text-xs text-muted">On the folder PC</span>
+                {% endif %}
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <p class="text-sm text-muted mt-4" id="scan-empty" hidden>No scan matches those filters.</p>
+      {% else %}
+      <p class="text-sm text-muted">No scan has arrived yet. After a copier sends one, it shows up here with the delivery status.</p>
+      {% endif %}
+      <p class="text-xs text-muted mt-4">Sent to the mail service means the message left TraKoRi. Delivered means the recipient's mail server accepted it. A mail filter can still hold that message.</p>
+    </div>
+  </div>
+
+  <div class="spanel {{ 'spanel-on' if page_tab == 'open' else '' }}" data-spanel="open" id="copier-mail">
+    <div class="bg-surface border border-line rounded-2xl p-5 space-y-5">
+      <div>
+        <h2 class="text-base font-semibold text-ink">Open relay</h2>
+        <p class="text-sm text-muted mt-0.5 max-w-3xl">Copier mail settings. The copier emails the scan itself, through its own mail server. TraKoRi writes these settings onto the copier for you.</p>
+      </div>
+      {% if copiers %}
+      <form method="post" action="/scans/copier-smtp">
+        <div class="rounded-xl border border-line p-4">
+          <h3 class="text-sm font-semibold text-ink">Copier sign-in</h3>
+          <p class="text-xs text-muted mt-0.5 mb-3">The copier username and password sign in on that copier. They are not the mail account.</p>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-sm text-muted mb-1">Copier
+                <select name="printer_id" required class="w-full bg-surface border border-line rounded-lg px-3 py-2 text-sm text-ink">
+                  <option value="">Choose a copier</option>
+                  {% for copier in copiers %}
+                  <option value="{{ copier.id }}">{{ copier.brand }} {{ copier.model }} · {{ copier.ip_address }}</option>
+                  {% endfor %}
+                </select>
+              </label>
+            </div>
+            <div>
+              <label class="block text-sm text-muted mb-1">Copier username
+                <input name="admin_user" value="{{ admin_user }}" autocomplete="off" class="w-full bg-surface border border-line rounded-lg px-3 py-2 text-sm text-ink">
+              </label>
+            </div>
+            <div>
+              <label class="block text-sm text-muted mb-1">Copier password
+                <input name="admin_password" type="password" autocomplete="off" placeholder="Leave blank if none" class="w-full bg-surface border border-line rounded-lg px-3 py-2 text-sm text-ink placeholder:text-muted">
+              </label>
+            </div>
+            <label class="flex items-center gap-2 text-sm text-ink sm:mt-6">
+              <input type="checkbox" name="accept_cert" value="on" class="w-4 h-4">
+              <span>Accept the copier's new certificate</span>
+            </label>
+          </div>
+        </div>
+        <div class="rounded-xl border border-line p-4 mt-4">
+          <h3 class="text-sm font-semibold text-ink mb-3">Mail server on the copier</h3>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-sm text-muted mb-1">SMTP server
+                <input name="smtp_host" value="{{ copier_smtp_host }}" placeholder="smtp.office365.com" class="w-full bg-surface border border-line rounded-lg px-3 py-2 text-sm text-ink placeholder:text-muted">
+              </label>
+            </div>
+            <div>
+              <label class="block text-sm text-muted mb-1">Port
+                <input name="smtp_port" value="{{ copier_smtp_port }}" placeholder="587" class="w-full bg-surface border border-line rounded-lg px-3 py-2 text-sm text-ink" style="font-variant-numeric:tabular-nums">
+              </label>
+            </div>
+            <div>
+              <label class="block text-sm text-muted mb-1">Security
+                <select name="smtp_security" class="w-full bg-surface border border-line rounded-lg px-3 py-2 text-sm text-ink">
+                  <option value="Off" {% if copier_smtp_security|lower in ['', 'off', 'none'] %}selected{% endif %}>Off</option>
+                  <option value="STARTTLS" {% if 'starttls' in copier_smtp_security|lower or 'start tls' in copier_smtp_security|lower %}selected{% endif %}>STARTTLS</option>
+                  <option value="TLS" {% if copier_smtp_security|lower in ['tls', 'ssl', 'ssl/tls', 'overssl'] %}selected{% endif %}>TLS</option>
+                  {% if copier_smtp_security and copier_smtp_security|lower not in ['off', 'none', 'starttls', 'start tls', 'tls', 'ssl', 'ssl/tls', 'overssl'] %}
+                  <option value="{{ copier_smtp_security }}" selected>{{ copier_smtp_security }}</option>
+                  {% endif %}
+                </select>
+              </label>
+            </div>
+            <div>
+              <label class="block text-sm text-muted mb-1">Sender email
+                <input name="smtp_reply" value="{{ copier_smtp_reply }}" placeholder="scanner@company.com" class="w-full bg-surface border border-line rounded-lg px-3 py-2 text-sm text-ink placeholder:text-muted">
+              </label>
+            </div>
+            <div>
+              <label class="block text-sm text-muted mb-1">Sign-in
+                <select name="smtp_auth" class="w-full bg-surface border border-line rounded-lg px-3 py-2 text-sm text-ink">
+                  <option value="Off" {% if copier_smtp_auth|lower not in ['on', 'yes', 'true', '1', 'smtp'] %}selected{% endif %}>Off</option>
+                  <option value="On" {% if copier_smtp_auth|lower in ['on', 'yes', 'true', '1', 'smtp'] %}selected{% endif %}>On</option>
+                </select>
+              </label>
+            </div>
+            <div>
+              <label class="block text-sm text-muted mb-1">Mail username
+                <input name="smtp_user" value="{{ copier_smtp_user }}" class="w-full bg-surface border border-line rounded-lg px-3 py-2 text-sm text-ink">
+              </label>
+            </div>
+            <div class="sm:col-span-2">
+              <label class="block text-sm text-muted mb-1">Mail password
+                <span class="secret-row">
+                  <input name="smtp_password" type="password" value="{{ copier_smtp_password }}" autocomplete="new-password" placeholder="{% if copier_smtp_password_set and not copier_smtp_password %}Saved. Type a new one to replace it{% endif %}" class="w-full bg-surface border border-line rounded-lg px-3 py-2 text-sm text-ink placeholder:text-muted">
+                  <button class="rounded-lg border border-line bg-raised text-ink px-3 py-2 text-sm font-semibold hover:border-accent shrink-0" type="button" data-toggle-secret>Show</button>
+                </span>
+              </label>
+            </div>
+          </div>
+          <details class="mt-4 rounded-xl border border-line">
+            <summary class="flex items-center gap-2 p-3.5 cursor-pointer text-sm font-semibold text-ink">
+              <svg class="chev text-muted transition-transform" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
+              Kyocera certificate check
+            </summary>
+            <div class="px-3.5 pb-3.5">
+              <p class="text-xs text-muted mb-3">Pull shows the current choice. Keep leaves that choice in place.</p>
+              <label class="block text-sm text-muted mb-1">Certificate
+                <select name="smtp_certificate" class="w-full bg-surface border border-line rounded-lg px-3 py-2 text-sm text-ink">
+                  <option value="">Keep the certificate on the copier</option>
+                  {% for item in copier_certificates %}
+                  <option value="{{ item.id }}" {% if item.id == copier_smtp_certificate %}selected{% endif %}>{{ item.name }}</option>
+                  {% endfor %}
+                </select>
+              </label>
+            </div>
+          </details>
+        </div>
+        <div class="flex items-center gap-2 flex-wrap mt-4">
+          <button class="rounded-lg bg-accent text-accent-ink px-3 py-2 text-sm font-semibold hover:bg-accent-dark" type="submit">Send to copier</button>
+          <button class="rounded-lg border border-line bg-raised text-ink px-3 py-2 text-sm font-semibold hover:border-accent" type="submit" formaction="/scans/copier-smtp/pull">Pull from copier</button>
+          <button class="rounded-lg border border-line bg-raised text-ink px-3 py-2 text-sm font-semibold hover:border-accent" type="submit" formaction="/scans/copier-smtp/test">Test SMTP</button>
+        </div>
+      </form>
+      <p class="text-xs text-muted">Test SMTP checks the server, port, and mail password. It sends one short message to the sender email and does not change the copier.</p>
+      {% else %}
+      <p class="text-sm text-muted">No copier is on this PC yet. <a class="text-accent font-medium" href="/discovery">Find copiers</a>, then choose one here.</p>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="spanel {{ 'spanel-on' if page_tab == 'closed' else '' }}" data-spanel="closed" id="scanning">
+    <div class="bg-surface border border-line rounded-2xl p-5 space-y-5">
+      <div>
+        <h2 class="text-base font-semibold text-ink">Closed relay</h2>
+        <p class="text-sm text-muted mt-0.5 max-w-3xl">The copier sends the scan to this PC. TraKoRi saves it in that person's inbox here and emails it. {% if scan_mail.fromAddress or scan_mail.managedAddress %}Right now it sends as <span class="text-ink font-medium">{{ scan_mail.fromDisplay or "this office" }} &lt;{{ scan_mail.fromAddress or scan_mail.managedAddress }}&gt;</span>.{% endif %} {% if scan_mail.sendMode == "native" %}This office domain is verified.{% else %}Verify your domain below to use your own.{% endif %}</p>
+      </div>
+
+      <form method="post" action="/scans/domain">
+        <div class="rounded-xl border border-line p-4">
+          <h3 class="text-sm font-semibold text-ink">Office sending domain</h3>
+          <p class="text-xs text-muted mt-0.5 mb-3">Enter the office domain, add the DNS records TraKoRi shows, then check again. The office does not create a Resend account.</p>
+          <label class="block text-sm text-muted mb-1">Domain
+            <input name="domain" value="{{ scan_mail.pendingDomain or scan_mail.domain or '' }}" placeholder="smithdental.com" class="w-full max-w-md bg-surface border border-line rounded-lg px-3 py-2 text-sm text-ink placeholder:text-muted">
+          </label>
+          <div class="flex gap-2 mt-3 flex-wrap">
+            <button class="rounded-lg bg-accent text-accent-ink px-3 py-2 text-sm font-semibold hover:bg-accent-dark" type="submit">Use this domain</button>
+            <button class="rounded-lg border border-line bg-raised text-ink px-3 py-2 text-sm font-semibold hover:border-accent" type="submit" formaction="/scans/domain/check">Check DNS again</button>
+            {% if scan_mail.domain or scan_mail.pendingDomain %}
+            <button class="rounded-lg border border-line bg-raised text-ink px-3 py-2 text-sm font-semibold hover:border-accent" type="submit" formaction="/scans/domain/remove">Use the TraKoRi address</button>
+            {% endif %}
+          </div>
+        </div>
+      </form>
+      {% set records = scan_mail.pendingRecords or scan_mail.dnsRecords or [] %}
+      {% if records %}
+      <div class="rounded-xl border border-line p-4">
+        <h3 class="text-sm font-semibold text-ink mb-2">DNS records</h3>
+        <ul class="text-sm text-ink space-y-1">
+          {% for record in records %}
+          <li>{{ record.type }} · {{ record.name }} · {{ record.value }}{% if record.status %} · {{ record.status }}{% endif %}</li>
+          {% endfor %}
+        </ul>
+      </div>
+      {% endif %}
+
+      <form method="post" action="/scans/scanning">
+        <input type="hidden" name="scan_mode" value="relay">
+        <div class="rounded-xl border border-line p-4">
+          <h3 class="text-sm font-semibold text-ink">Where the copier sends the scan</h3>
+          <p class="text-xs text-muted mt-0.5 mb-2">On each copier, use <span class="text-ink font-medium">Connect this copier</span>. This PC needs a fixed address. It is <span class="text-ink font-medium" style="font-variant-numeric:tabular-nums">{{ scan_server or status.ip_address }}</span> now{% if scan_port_active %}, receiving on port {{ scan_port_active }}{% endif %}.</p>
+          {% if scan_port_active %}
+          <p class="text-xs text-muted mb-3">On the copier, the server is {{ scan_server }}, the port is {{ scan_port_active }}, the username is {{ scan_user }}, and the sender email is {{ scan_sender }}. The password is on the copier page.</p>
+          {% if not scan_on_network %}
+          <div class="rounded-lg p-3 mb-3 text-sm bg-bad-bg text-ink">This PC is not on the copier network. The copier cannot reach {{ scan_server }} until this PC is back on that network.</div>
+          {% endif %}
+          {% endif %}
+          {% if scan_listen_error %}<p class="flash mb-3">{{ scan_listen_error }}</p>{% endif %}
+          {% if scan_firewall_error %}<p class="flash bad mb-3">{{ scan_firewall_error }}</p>{% endif %}
+          <label class="block text-sm text-muted mb-1">Port
+            <select name="scan_port" class="w-full max-w-[220px] bg-surface border border-line rounded-lg px-3 py-2 text-sm text-ink" style="font-variant-numeric:tabular-nums">
+              <option value="2525" {% if scan_port == '2525' %}selected{% endif %}>2525, the usual choice</option>
+              <option value="25" {% if scan_port == '25' %}selected{% endif %}>25</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="rounded-xl border border-line p-4 mt-4">
+          <h3 class="text-sm font-semibold text-ink mb-3">Who may receive a scan</h3>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-sm text-muted mb-1">Office
+                <select name="office_kind" class="w-full bg-surface border border-line rounded-lg px-3 py-2 text-sm text-ink">
+                  <option value="general" {% if office_kind == 'general' %}selected{% endif %}>General</option>
+                  <option value="dental" {% if office_kind == 'dental' %}selected{% endif %}>Dental</option>
+                  <option value="medical" {% if office_kind == 'medical' %}selected{% endif %}>Medical</option>
+                  <option value="legal" {% if office_kind == 'legal' %}selected{% endif %}>Legal</option>
+                </select>
+              </label>
+            </div>
+            <div>
+              <label class="block text-sm text-muted mb-1">Who can receive a scan
+                <select name="recipient_policy" id="recipient-policy" class="w-full bg-surface border border-line rounded-lg px-3 py-2 text-sm text-ink">
+                  <option value="book" {% if recipient_policy == 'book' %}selected{% endif %}>Anyone in the address book</option>
+                  <option value="domain" {% if recipient_policy == 'domain' %}selected{% endif %}>Address book, office domain only</option>
+                  <option value="domain_plus" {% if recipient_policy == 'domain_plus' %}selected{% endif %}>Office domain, plus a short outside list</option>
+                </select>
+              </label>
+            </div>
+            <div data-policy="domain domain_plus">
+              <label class="block text-sm text-muted mb-1">Office domain
+                <input name="office_domains" value="{{ office_domains }}" placeholder="@smithdental.com" class="w-full bg-surface border border-line rounded-lg px-3 py-2 text-sm text-ink placeholder:text-muted">
+              </label>
+            </div>
+            <div class="mail-list sm:col-span-2" data-policy="domain_plus">
+              <label class="block text-sm text-muted mb-1">Approved outside addresses
+                <input name="approved_outside" value="{{ approved_outside }}" placeholder="accountant@example.com, billing@example.com" data-mail-list autocomplete="off" class="w-full bg-surface border border-line rounded-lg px-3 py-2 text-sm text-ink placeholder:text-muted">
+              </label>
+              <span class="mail-hint">You can add more than one email. Separate each address with a comma.</span>
+              <span class="mail-chips" data-mail-chips hidden></span>
+            </div>
+            <div data-policy="domain_plus">
+              <label class="block text-sm text-muted mb-1">Outside sends per copier per day
+                <input name="outside_daily_cap" value="{{ outside_daily_cap }}" class="w-full bg-surface border border-line rounded-lg px-3 py-2 text-sm text-ink">
+              </label>
+            </div>
+            <div class="mail-list sm:col-span-2">
+              <label class="block text-sm text-muted mb-1">Blocked addresses
+                <input name="scan_block" value="{{ scan_block }}" placeholder="nobody@example.com, old.vendor@example.com" data-mail-list autocomplete="off" class="w-full bg-surface border border-line rounded-lg px-3 py-2 text-sm text-ink placeholder:text-muted">
+              </label>
+              <span class="mail-hint">You can add more than one email. Separate each address with a comma.</span>
+              <span class="mail-chips" data-mail-chips hidden></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="rounded-xl border border-line p-4 mt-4">
+          <label class="flex items-start gap-2.5 text-sm text-ink">
+            <input type="checkbox" name="accept_known_copier_ip" value="1" {% if accept_known_copier_ip %}checked{% endif %} class="w-4 h-4 mt-0.5">
+            <span>Let a copier already listed on this PC send with no password. <span class="text-muted">Anyone who can send from that copier's address can too.</span></span>
+          </label>
+        </div>
+
+        <div class="flex items-center gap-2 flex-wrap mt-4">
+          <button class="rounded-lg bg-accent text-accent-ink px-3 py-2 text-sm font-semibold hover:bg-accent-dark" type="submit">Save closed relay</button>
+          <button class="rounded-lg border border-line bg-raised text-ink px-3 py-2 text-sm font-semibold hover:border-accent" type="submit" formaction="/scans/scanning/check">Check this PC</button>
+        </div>
+      </form>
+      <p class="text-xs text-muted">Check this PC looks at the saved port and firewall. Save closed relay first. It cannot see the office router.</p>
+      {% if scan_defender_note %}<p class="text-xs text-muted">{{ scan_defender_note }}</p>{% endif %}
+    </div>
+  </div>
 </section>
 <script>
 document.querySelectorAll("[data-toggle-secret]").forEach((button) => {
@@ -150,21 +448,101 @@ document.querySelectorAll("[data-toggle-secret]").forEach((button) => {
     button.textContent = hidden ? "Hide" : "Show";
   });
 });
-document.getElementById("inbox-filter")?.addEventListener("input", (event) => {
-  const query = event.target.value.trim().toLowerCase();
-  document.querySelectorAll(".inbox-person").forEach((row) => {
-    row.hidden = Boolean(query) && !row.dataset.find.toLowerCase().includes(query);
+document.querySelectorAll("[data-segscan] .seg").forEach((tab) => {
+  tab.addEventListener("click", () => {
+    const name = tab.getAttribute("data-stab");
+    document.querySelectorAll("[data-segscan] .seg").forEach((item) => {
+      item.classList.toggle("seg-on", item === tab);
+    });
+    document.querySelectorAll("[data-spanel]").forEach((panel) => {
+      panel.classList.toggle("spanel-on", panel.getAttribute("data-spanel") === name);
+    });
+    const url = new URL(location.href);
+    if (name === "inbox") url.searchParams.delete("tab");
+    else url.searchParams.set("tab", name);
+    history.replaceState(null, "", url);
+  });
+});
+function paintScans() {
+  const query = (document.getElementById("scan-search")?.value || "").trim().toLowerCase();
+  const person = document.getElementById("scan-person")?.value || "";
+  const status = document.getElementById("scan-status")?.value || "";
+  const method = document.getElementById("scan-method")?.value || "";
+  const when = document.getElementById("scan-when")?.value || "";
+  const rows = document.querySelectorAll(".scan-row");
+  let shown = 0;
+  rows.forEach((row) => {
+    const age = Number(row.dataset.age || "999");
+    const statusOk = !status || row.dataset.status === status || (status === "failed" && ["failed", "bounced", "spam"].includes(row.dataset.status || ""));
+    const whenOk = when === "" || (when === "0" ? age === 0 : age <= Number(when));
+    const match = (!query || (row.dataset.find || "").includes(query))
+      && (!person || row.dataset.person === person)
+      && statusOk
+      && (!method || row.dataset.method === method)
+      && whenOk;
+    row.hidden = !match;
+    if (match) shown += 1;
+  });
+  const label = document.getElementById("scan-shown");
+  if (label) label.textContent = shown === 1 ? "1 scan" : shown + " scans";
+  const empty = document.getElementById("scan-empty");
+  if (empty) empty.hidden = shown !== 0 || rows.length === 0;
+}
+["scan-search", "scan-person", "scan-status", "scan-method", "scan-when"].forEach((id) => {
+  document.getElementById(id)?.addEventListener("input", paintScans);
+  document.getElementById(id)?.addEventListener("change", paintScans);
+});
+function showPolicy() {
+  const policy = document.getElementById("recipient-policy")?.value || "book";
+  document.querySelectorAll("[data-policy]").forEach((row) => {
+    row.hidden = !row.dataset.policy.split(" ").includes(policy);
+  });
+}
+document.getElementById("recipient-policy")?.addEventListener("change", showPolicy);
+showPolicy();
+function mailParts(value) {
+  return value.split(/[,;]+/).map((part) => part.trim()).filter(Boolean);
+}
+function showMailList(input, separated) {
+  const box = input.parentElement?.parentElement?.querySelector("[data-mail-chips]") || input.parentElement?.querySelector("[data-mail-chips]");
+  if (!box) return;
+  const parts = mailParts(input.value);
+  const seen = new Set((box.dataset.seen || "").split("|").filter(Boolean));
+  box.replaceChildren();
+  let newest = -1;
+  if (separated) {
+    for (let index = parts.length - 1; index >= 0; index -= 1) {
+      if (parts[index].includes("@")) {
+        newest = index;
+        break;
+      }
+    }
+  }
+  parts.forEach((part, index) => {
+    const chip = document.createElement("span");
+    const fresh = separated && index === newest;
+    chip.className = "mail-chip" + (part.includes("@") ? "" : " is-open") + (fresh ? " is-new" : "");
+    chip.textContent = part;
+    box.appendChild(chip);
+  });
+  box.dataset.seen = parts.map((part) => part.toLowerCase()).join("|");
+  box.hidden = parts.length === 0;
+  const label = input.closest(".mail-list");
+  if (separated && label) {
+    label.classList.remove("is-split");
+    void label.offsetWidth;
+    label.classList.add("is-split");
+  }
+}
+document.querySelectorAll("[data-mail-list]").forEach((input) => {
+  let commas = (input.value.match(/[,;]/g) || []).length;
+  showMailList(input, false);
+  input.addEventListener("input", () => {
+    const next = (input.value.match(/[,;]/g) || []).length;
+    const separated = next > commas;
+    commas = next;
+    showMailList(input, separated);
   });
 });
 </script>
-{% if logs %}
-<section class="panel">
-  <h2>Recent deliveries</h2>
-  <ul class="log">
-    {% for item in logs %}
-    <li>{{ item.recipient_name }} · {{ item.delivery_method }} · {{ item.status }}{% if item.error_message %} · {{ item.error_message }}{% endif %}</li>
-    {% endfor %}
-  </ul>
-</section>
-{% endif %}
 {% endblock %}

@@ -1,363 +1,458 @@
 {% extends "base.html" %}
 {% block title %}{{ printer.brand }} {{ printer.model }} · TraKoRi{% endblock %}
 {% block content %}
-<section class="hero">
-  <div>
-    <h1>{{ printer.brand }} {{ printer.model }}</h1>
-    <p class="presence">{{ printer.ip_address }} <span class="pill {{ printer.status_tone or printer.status|lower }}">{{ printer.status }}</span></p>
-  </div>
-</section>
-<section class="panel">
-  <dl class="facts">
-    <div><dt>Serial</dt><dd>{% if printer.serial_number and not printer.serial_number.lower().startswith('unknown-') and not printer.serial_number.lower().startswith('unread-') and not printer.serial_number.lower().startswith('uuid:') %}{{ printer.serial_number }}{% else %}Serial not read — check SNMP{% endif %}</dd></div>
-    <div><dt>MAC</dt><dd>{{ printer.mac_address }}</dd></div>
-    <div><dt>Driver</dt><dd>{% if printer.driver_installed %}saved on this PC{% if printer.driver_name %} · {{ printer.driver_name }}{% endif %}{% else %}missing{% endif %}</dd></div>
-    <div><dt>Shared printer</dt><dd>{% if printer.queue_ready %}created · \\{{ status.host_name }}\{{ printer.shared_name }}{% else %}not created{% endif %}</dd></div>
-    <div><dt>Port</dt><dd>{{ printer.port_name or ("IP_" ~ printer.ip_address) }}:{{ printer.port_number }}</dd></div>
-  </dl>
-  {% if printer.address_warning %}<p class="flash bad">{{ printer.address_warning }}</p>{% endif %}
-  {% if not printer.driver_installed %}
-  <p class="flash">Driver: missing. Save the driver file on this PC. It is often an .exe. Then create the shared printer.</p>
-  {% if printer.driver_download_url %}
-  <p><a class="btn" href="{{ printer.driver_download_url }}" target="_blank" rel="noopener noreferrer">{{ printer.driver_download_label }}</a></p>
-  {% endif %}
-  {% elif not printer.queue_ready %}
-  <p class="flash">Driver: saved on this PC. Shared printer: not created. Create the shared printer next.{% if printer.status == "OFFLINE" %} This copier is offline, so it is not offered under Users until it is back on the network.{% endif %}</p>
-  {% endif %}
-  <div class="tab-row setting-tabs monitor-tabs" role="tablist" aria-label="Copier details" data-open="{{ open_panel or '' }}">
-    <button class="tab on" type="button" role="tab" data-panel="machine" aria-selected="true">Machine</button>
-    <button class="tab" type="button" role="tab" data-panel="meters" aria-selected="false">Meters</button>
-    <button class="tab" type="button" role="tab" data-panel="alerts" aria-selected="false">Alerts</button>
-    <button class="tab" type="button" role="tab" data-panel="sensors" aria-selected="false">Sensors</button>
-    <button class="tab" type="button" role="tab" data-panel="paper" aria-selected="false">Paper</button>
-    <button class="tab" type="button" role="tab" data-panel="supplies" aria-selected="false">Supplies</button>
-    <button class="tab" type="button" role="tab" data-panel="service" aria-selected="false">Service</button>
-    <button class="tab" type="button" role="tab" data-panel="security" aria-selected="false">Security</button>
-    <button class="tab" type="button" role="tab" data-panel="scans" aria-selected="false">Scans</button>
-    <button class="tab" type="button" role="tab" data-panel="predict" aria-selected="false">Prediction</button>
-  </div>
-  <div class="tab-panel" data-panel="machine">
-  <h2>Functions</h2>
-  {% if features.known %}
-  <div class="functions">
-    <div class="fn"><span>Stapling</span><b class="{{ 'yes' if features.staple == 'Yes' else 'no' }}">{{ features.staple }}</b></div>
-    <div class="fn"><span>Hole punch</span><b class="{{ 'yes' if features.punch == 'Yes' else 'no' }}">{{ features.punch }}</b></div>
-    <div class="fn"><span>Finisher</span><b>{{ features.finisher }}</b></div>
-    <div class="fn"><span>Fax</span><b class="{{ 'yes' if features.fax == 'Yes' else 'no' }}">{{ features.fax }}</b></div>
-    <div class="fn"><span>Duplex</span><b class="{{ 'yes' if features.duplex == 'Yes' else 'no' }}">{{ features.duplex }}</b></div>
-    <div class="fn"><span>Printing</span><b class="{{ 'yes' if features.color == 'Color' else 'no' }}">{{ features.color }}</b></div>
-  </div>
-  {% if features.outputs %}<p class="note">Output: {{ features.outputs|join(", ") }}</p>{% endif %}
-  {% else %}
-  <p>Scan this copier again to read stapling, duplex, and fax.</p>
-  {% endif %}
-  </div>
-  <div class="tab-panel" data-panel="meters" hidden>
-  <h2>Meters</h2>
-  <p class="note">Dealers bill from these page counts. The first counter is the total. Extra counters stay numbered until that brand's black and white and color meters are known. TraKoRi does not collect pages per person.</p>
-  {% if monitor.meters %}
-  <table class="jobs">
-    <tbody>
-      {% for row in monitor.meters %}
-      <tr><td>{{ row.label }}</td><td>{{ "{:,}".format(row.pages) }}</td></tr>
-      {% endfor %}
-    </tbody>
-  </table>
-  {% else %}
-  <p>No meter reading yet.</p>
-  {% endif %}
-  </div>
-  <div class="tab-panel" data-panel="alerts" hidden>
-  <h2>Alerts</h2>
-  {% if monitor.alerts %}
-  <ul class="warn-list">
-    {% for row in monitor.alerts %}<li>{{ row.text }}</li>{% endfor %}
-  </ul>
-  {% else %}
-  <p>No alert right now.</p>
-  {% endif %}
-  {% if monitor.history_lines %}
-  <h3>Earlier</h3>
-  <table class="jobs">
-    <tbody>
-      {% for row in monitor.history_lines %}
-      <tr><td>{{ row.when }}</td><td>{{ row.text }}</td></tr>
-      {% endfor %}
-    </tbody>
-  </table>
-  {% endif %}
-  </div>
-  <div class="tab-panel" data-panel="sensors" hidden>
-  <h2>Sensors</h2>
-  <p class="note">Doors, trays, outputs, print engines, and paper paths, using the status the copier itself sends. Temperature and other sensors that are private to one brand are not in this list.</p>
-  {% if monitor.sensors %}
-  {% set broken = monitor.sensors | selectattr('group', 'equalto', 'bad') | list %}
-  {% set watch = monitor.sensors | selectattr('group', 'equalto', 'attention') | list %}
-  {% set fine = monitor.sensors | selectattr('group', 'equalto', 'ok') | list %}
-  {% set unsure = monitor.sensors | selectattr('group', 'equalto', 'unknown') | list %}
-  <h3>Not working{% if broken %} · {{ broken|length }}{% endif %}</h3>
-  {% if broken %}<ul>{% for row in broken %}<li>{{ row.kind }}: {{ row.name }} — {{ row.detail }}</li>{% endfor %}</ul>{% else %}<p>None.</p>{% endif %}
-  <h3>Needs attention{% if watch %} · {{ watch|length }}{% endif %}</h3>
-  {% if watch %}<ul>{% for row in watch %}<li>{{ row.kind }}: {{ row.name }} — {{ row.detail }}</li>{% endfor %}</ul>{% else %}<p>None.</p>{% endif %}
-  <h3>Working{% if fine %} · {{ fine|length }}{% endif %}</h3>
-  {% if fine %}<ul>{% for row in fine %}<li>{{ row.kind }}: {{ row.name }} — {{ row.detail }}</li>{% endfor %}</ul>{% else %}<p>None.</p>{% endif %}
-  {% if unsure %}
-  <h3>Status not reported</h3>
-  <ul>{% for row in unsure %}<li>{{ row.kind }}: {{ row.name }} — {{ row.detail }}</li>{% endfor %}</ul>
-  {% endif %}
-  {% else %}
-  <p>This copier has not reported sensor status.</p>
-  {% endif %}
-  </div>
-  <div class="tab-panel" data-panel="paper" hidden>
-  <h2>Paper</h2>
-  {% if monitor.paper %}
-  <div class="meters">
-    {% for tray in monitor.paper %}
-    <div class="meter {{ 'empty' if tray.percent == 0 else '' }}">
-      <span class="name">{{ tray.name }}</span>
-      <span class="bar">{% if tray.percent is not none %}<span style="--level: {{ tray.percent }}%"></span>{% endif %}</span>
-      <span class="level">{{ tray.label }}</span>
+{% set tone = printer.status_tone or printer.status|lower %}
+{% set online = tone in ["online", "ready", "sleeping", "printing", "warming"] or (printer.status or "")|upper in ["ONLINE", "PROVISIONED"] %}
+{% set status_word = (printer.status or "")|trim %}
+{% set short_status = status_word|upper in ["ONLINE", "PROVISIONED", "OFFLINE", "ERROR", "SLEEPING", "PRINTING", "READY", "DISCOVERED"] or status_word|lower in ["printing", "warming up", "ready"] %}
+{% set shown_status = status_word if short_status else "Error" %}
+{% set page_tab = "notices" if page_tab in ["notices", "machine"] else page_tab %}
+{% set notices = notices or [] %}
+{% set serial_ok = printer.serial_number and not printer.serial_number.lower().startswith('unknown-') and not printer.serial_number.lower().startswith('unread-') and not printer.serial_number.lower().startswith('uuid:') %}
+<section class="w-full">
+  <a href="/copiers" class="inline-flex items-center gap-1.5 text-sm text-muted font-medium hover:text-ink mb-4">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m15 18-6-6 6-6"/></svg>
+    Copiers
+  </a>
+
+  <div class="bg-surface border border-line rounded-2xl p-5 sm:p-6 mb-4 {{ '' if online else 'border-l-4 border-l-warn' }}">
+    <div class="flex items-start justify-between gap-5 flex-wrap">
+      <div class="flex items-start gap-4 min-w-0">
+        <div class="w-12 h-12 rounded-xl grid place-items-center shrink-0 bg-accent-soft text-accent">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M6 9V4h12v5"/><rect x="4" y="9" width="16" height="7" rx="2"/><path d="M7 16h10v4H7z"/></svg>
+        </div>
+        <div class="min-w-0">
+          <h1 class="text-2xl sm:text-3xl font-bold text-ink leading-tight">{{ printer.brand }} {{ printer.model }}</h1>
+          <div class="text-sm text-muted mt-1">{{ printer.brand }}</div>
+          <div class="flex items-center gap-3 mt-2.5 flex-wrap">
+            <span class="text-sm text-ink font-medium" style="font-variant-numeric:tabular-nums">{{ printer.ip_address }}</span>
+            <span class="status-badge inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold tracking-wide {{ 'bg-good-bg text-good' if online else 'border border-warn text-warn' }}" data-copier-status="{{ printer.id }}">{{ shown_status }}</span>
+          </div>
+        </div>
+      </div>
+      <div class="flex items-center gap-2 flex-wrap">
+        <form class="manage-print flex items-center gap-2 flex-wrap" method="post" action="/printers/{{ printer.id }}/test" onsubmit="return confirm('Send a test page to this printer?')">
+          {% if profiles|length > 1 %}
+          <label class="sr-only" for="test-driver">Printer</label>
+          <select id="test-driver" name="driver" class="bg-surface border border-line rounded-lg px-3 py-2 text-sm text-ink">
+            {% for profile in profiles %}
+            <option value="{{ profile.share_name }}" {{ 'selected' if profile.share_name == printer.shared_name else '' }}>{{ profile.share_name }}{% if profile.share_name == printer.shared_name %} · Main printer{% endif %}</option>
+            {% endfor %}
+          </select>
+          {% elif profiles %}
+          <input type="hidden" name="driver" value="{{ profiles[0].share_name }}">
+          {% endif %}
+          <button class="inline-flex items-center gap-2 rounded-lg bg-accent text-accent-ink px-3 py-2 text-sm font-semibold hover:bg-accent-dark" type="submit">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M6 9V4h12v5"/><rect x="4" y="9" width="16" height="7" rx="2"/><path d="M7 16h10v4H7z"/></svg>
+            Send test print
+          </button>
+        </form>
+        <a href="http://{{ printer.ip_address }}" target="_blank" rel="noopener" class="inline-flex items-center gap-1.5 rounded-lg border border-line bg-raised text-ink px-3 py-2 text-sm font-semibold hover:border-accent">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M14 4h6v6"/><path d="M20 4 10 14"/><path d="M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"/></svg>
+          Web page
+        </a>
+      </div>
     </div>
-    {% endfor %}
   </div>
-  {% elif features.trays %}
-  <ul class="tray-list">
-    {% for tray in features.trays %}
-    <li><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v=52#tray"/></svg>{{ tray }}</li>
-    {% endfor %}
-  </ul>
-  <p class="note">The copier named these trays. It has not reported how full they are.</p>
-  {% else %}
-  <p>No tray reading yet.</p>
-  {% endif %}
-  </div>
-  <div class="tab-panel" data-panel="supplies" hidden>
-  <h2>Toner</h2>
-  {% set toners = supplies | selectattr("group", "equalto", "toner") | list %}
-  {% set units = supplies | selectattr("group", "equalto", "unit") | list %}
-  {% if toners %}
-  <div class="meters">
-    {% for item in toners %}
-    <div class="meter {{ item.state }}">
-      <span class="name"><i style="background:{{ item.color }}"></i>{{ item.label }}</span>
-      <span class="bar">{% if item.percent is not none %}<span style="--level: {{ item.percent }}%; background:{{ item.color }}"></span>{% endif %}</span>
-      <span class="level">{% if item.percent is not none %}{{ item.percent }}%{% else %}Remaining{% endif %}</span>
-    </div>
-    {% endfor %}
-  </div>
-  {% else %}
-  <p>No toner readings yet.</p>
-  {% endif %}
-  {% if units %}
-  <h2>Maintenance parts</h2>
-  <p class="note">Drums, the fuser, the belt, and the waste box. A full waste box stops the copier the same way empty toner does.</p>
-  <div class="meters units">
-    {% for item in units %}
-    <div class="meter {{ item.state }}">
-      <span class="name">{{ item.label }}</span>
-      <span class="bar">{% if item.percent is not none %}<span style="--level: {{ item.percent }}%"></span>{% endif %}</span>
-      <span class="level">{% if item.percent is not none %}{{ item.percent }}%{% else %}Remaining{% endif %}</span>
-    </div>
-    {% endfor %}
-  </div>
-  {% endif %}
-  <p class="note">Days left are on Prediction, as a range. They need a couple of weeks of readings.</p>
-  </div>
-  <div class="tab-panel" data-panel="service" hidden>
-  <h2>Service</h2>
-  <dl class="facts">
-    <div><dt>Firmware</dt><dd>{{ monitor.firmware or "Not read yet" }}</dd></div>
-    <div><dt>Uptime</dt><dd>{{ monitor.uptime or "Not read yet" }}{% if monitor.restarts %} · {{ monitor.restarts }} restart{{ "s" if monitor.restarts != 1 else "" }}{% endif %}</dd></div>
-  </dl>
-  {% if monitor.codes %}
-  <p>Error {{ monitor.codes|join(", ") }}</p>
-  {% else %}
-  <p class="note">Service codes such as Ricoh SC, Canon E, and Kyocera C show here when the panel reports one.</p>
-  {% endif %}
-  </div>
-  <div class="tab-panel" data-panel="security" hidden>
-  <h2>Security</h2>
-  <ul>
-    {% for line in monitor.security %}<li>{{ line }}</li>{% endfor %}
-  </ul>
-  </div>
-  <div class="tab-panel" data-panel="predict" hidden>
-  <h2>Prediction</h2>
-  <p class="note">These are predictions, not exact figures. The range is as close as the readings support, and the first month is the least reliable. Days are office days, Monday to Friday, skipping US federal holidays. Pages come from the copier's own counter, including copies made at the machine. Some brands report part life clearly and some barely at all.</p>
-  <p class="note">{{ monitor.prediction.history }}</p>
-  <h2>Toner</h2>
-  <ul>
-    {% for row in monitor.prediction.toner %}
-    <li class="{{ 'predict-act' if row.act else '' }}">{{ row.text }}</li>
-    {% endfor %}
-  </ul>
-  <h2>Parts</h2>
-  <ul>
-    {% for row in monitor.prediction.parts %}
-    <li class="{{ 'predict-act' if row.act else '' }}">{{ row.text }}</li>
-    {% endfor %}
-  </ul>
-  <h2>This copier</h2>
-  <ul>
-    <li class="{{ 'predict-act' if monitor.prediction.life.act else '' }}">{{ monitor.prediction.life.text }}</li>
-    <li class="{{ 'predict-act' if monitor.prediction.size.act else '' }}">{{ monitor.prediction.size.text }}</li>
-    <li class="{{ 'predict-act' if monitor.prediction.lease.act else '' }}">{{ monitor.prediction.lease.text }}</li>
-  </ul>
-  <h2>Reliability</h2>
-  <p>{{ monitor.prediction.reliability }}</p>
-  <h2>Dates</h2>
-  <form class="share-form" method="post" action="/printers/{{ printer.id }}/prediction">
-    <input type="hidden" name="which" value="dates">
-    <label>In service since <input type="date" name="in_service" value="{{ printer.in_service or '' }}"></label>
-    <label>Lease ends <input type="date" name="lease_end" value="{{ printer.lease_end or '' }}"></label>
-    <p class="note">The lease date is the one you enter. It is not estimated.</p>
-    <button class="btn" type="submit">Save dates</button>
-  </form>
-  <h2>Rated life for {{ printer.brand }} {{ printer.model }}</h2>
-  <p class="note">From the spec sheet. Leave a box empty when you do not have the figure. A guess here makes the prediction look sure when it is not. Toner days use the level the copier reports. The yield is kept for a brand that does not show a falling level. Saving updates every copier of this model.</p>
-  <form class="share-form" method="post" action="/printers/{{ printer.id }}/prediction">
-    <input type="hidden" name="which" value="specs">
-    <label>Lifetime pages <input name="lifetime_pages" inputmode="numeric" value="{{ monitor.prediction.spec.lifetime_pages }}"></label>
-    <label>Recommended pages a month <input name="monthly_pages" inputmode="numeric" value="{{ monitor.prediction.spec.monthly_pages }}"></label>
-    <label>Black toner yield <input name="black_toner" inputmode="numeric" value="{{ monitor.prediction.spec.black_toner }}"></label>
-    <label>Cyan toner yield <input name="cyan_toner" inputmode="numeric" value="{{ monitor.prediction.spec.cyan_toner }}"></label>
-    <label>Magenta toner yield <input name="magenta_toner" inputmode="numeric" value="{{ monitor.prediction.spec.magenta_toner }}"></label>
-    <label>Yellow toner yield <input name="yellow_toner" inputmode="numeric" value="{{ monitor.prediction.spec.yellow_toner }}"></label>
-    <label>Drum life, pages <input name="drum" inputmode="numeric" value="{{ monitor.prediction.spec.drum }}"></label>
-    <label>Fuser life, pages <input name="fuser" inputmode="numeric" value="{{ monitor.prediction.spec.fuser }}"></label>
-    <label>Transfer belt life, pages <input name="belt_unit" inputmode="numeric" value="{{ monitor.prediction.spec.belt_unit }}"></label>
-    <label>Waste toner box life, pages <input name="waste_toner" inputmode="numeric" value="{{ monitor.prediction.spec.waste_toner }}"></label>
-    <label>Maintenance kit life, pages <input name="maintenance_kit" inputmode="numeric" value="{{ monitor.prediction.spec.maintenance_kit }}"></label>
-    <button class="btn" type="submit">Save rated figures</button>
-  </form>
-  </div>
-  <div class="tab-panel" data-panel="scans" hidden>
-  <h2>Scans</h2>
-  <dl class="facts">
-    <div><dt>Last 24 hours</dt><dd>{{ monitor.scans.today }}</dd></div>
-    <div><dt>Failed sends</dt><dd>{{ monitor.scans.failed }}</dd></div>
-    <div><dt>Oldest unsent</dt><dd>{{ monitor.scans.oldest or "None" }}</dd></div>
-  </dl>
-  </div>
-  <script>
-  (function () {
-    var row = document.querySelector(".monitor-tabs");
-    var tabs = document.querySelectorAll(".monitor-tabs .tab");
-    var panels = document.querySelectorAll(".tab-panel");
-    if (!tabs.length) return;
-    tabs.forEach(function (tab) {
-      tab.addEventListener("click", function () {
-        var name = tab.getAttribute("data-panel");
-        tabs.forEach(function (item) {
-          var on = item === tab;
-          item.classList.toggle("on", on);
-          item.setAttribute("aria-selected", on ? "true" : "false");
-        });
-        panels.forEach(function (panel) {
-          panel.hidden = panel.getAttribute("data-panel") !== name;
-        });
-      });
-    });
-    var wanted = (row && row.getAttribute("data-open")) || (location.hash || "").replace("#", "");
-    if (wanted) {
-      var start = document.querySelector('.monitor-tabs .tab[data-panel="' + wanted + '"]');
-      if (start) start.click();
-    }
-  })();
-  </script>
+
   {% if notice %}<p class="flash {{ 'bad' if notice_bad else '' }}">{{ notice }}</p>{% endif %}
-  {% if printer.last_error %}<p class="flash bad">{{ printer.last_error }}</p>{% endif %}
-  <form class="test-print" method="post" action="/printers/{{ printer.id }}/test">
-    <label>Printer
-      <select name="driver">
-        {% for profile in profiles %}
-        <option value="{{ profile.share_name }}" {{ 'selected' if profile.share_name == printer.shared_name else '' }}>{{ profile.share_name }}{% if profile.share_name == printer.shared_name %} · Main printer{% endif %}</option>
-        {% endfor %}
-      </select>
-    </label>
-    <button class="btn" type="submit"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v=52#page"/></svg>Send test print</button>
-  </form>
-  <h2>Printers for this copier</h2>
-  <p class="note">Each row is a printer employees see in Printers &amp; scanners. The main printer is the first one. A preset is another printer on this copier, with its own settings. Edit printer settings opens every setting in the driver. Save writes them onto this printer. A new name adds another printer. A change someone makes in their own print window stays on their computer.</p>
-  {% if profiles|length > 4 %}
-  <div class="package-tools">
-    <input id="driver-filter" type="search" placeholder="Find a driver" aria-label="Find a driver">
+
+  {% if printer.driver_file %}
+  <div class="bg-surface border border-line rounded-2xl p-5 mb-4">
+    <p class="text-sm text-ink">This copier uses the driver you uploaded{% if printer.driver_name %} · {{ printer.driver_name }}{% endif %}. Create the shared printer when employees should use this file.</p>
+    <form class="mt-3" method="post" action="/printers/{{ printer.id }}/driver/remove">
+      <button class="rounded-lg border border-line bg-raised text-ink px-3 py-2 text-sm font-semibold hover:border-accent" type="submit">Remove this file</button>
+    </form>
+  </div>
+  {% elif printer.driver_source %}
+  <div class="bg-surface border border-line rounded-2xl p-5 mb-4">
+    <p class="text-sm text-ink">Driver: saved on this PC{% if printer.driver_name %} · {{ printer.driver_name }}{% endif %}. {% if printer.queue_ready %}Shared printer: created.{% else %}Shared printer: not created. Create the shared printer next.{% endif %}{% if printer.status == "OFFLINE" %} This copier is offline, so it is not offered under Users until it is back on the network.{% endif %}</p>
+  </div>
+  {% else %}
+  <div class="bg-surface border border-line rounded-2xl p-5 mb-4">
+    {% if printer.queue_ready %}
+    <p class="text-sm text-ink">The driver file is not on this PC. The shared printer is still here{% if printer.driver_name %} · {{ printer.driver_name }}{% endif %}. Download the driver and upload it for this copier. It is often an .exe. This file is used only for this copier.</p>
+    {% else %}
+    <p class="text-sm text-ink">Driver: missing. Download the {{ printer.brand }} driver, then upload it for this copier. It is often an .exe. Then create the shared printer. This file is used only for this copier.</p>
+    {% endif %}
+    {% if printer.driver_download_url %}
+    <p class="mt-3"><a class="inline-flex items-center gap-1.5 rounded-lg bg-accent text-accent-ink px-3 py-2 text-sm font-semibold hover:bg-accent-dark" href="{{ printer.driver_download_url }}" target="_blank" rel="noopener noreferrer">{{ printer.driver_download_label }}</a></p>
+    {% endif %}
+    <form class="driver-upload mt-3" method="post" action="/printers/{{ printer.id }}/driver" enctype="multipart/form-data">
+      <label class="drop">
+        <input type="file" name="file" accept=".exe,.msi,.zip,.inf" required>
+        <span class="drop-copy"><strong>Choose a driver file</strong><span>Drop it here, or click to browse. This file is used only for this copier.</span></span>
+      </label>
+      <button class="self-start inline-flex items-center gap-1.5 rounded-lg bg-accent text-accent-ink px-3 py-2 text-sm font-semibold hover:bg-accent-dark" type="submit">Upload for this copier</button>
+    </form>
   </div>
   {% endif %}
-  <div class="driver-list" id="driver-list">
-    {% for profile in profiles %}
-    {% set original = profile.share_name == printer.shared_name %}
-    <details class="driver-card" data-find="{{ profile.share_name }} {{ profile.color_label }} {{ profile.sides_label }}" {% if loop.index > 4 %}hidden{% endif %}>
-      <summary>
-        <span class="driver-mark" aria-hidden="true"><svg class="ico"><use href="/static/icons.svg?v=61#driver"/></svg></span>
-        <span class="driver-id">
-          <strong>{{ profile.share_name }}</strong>
-          <span class="meta">{% if original %}Main printer{% else %}Preset{% endif %}{% if profile.color_label %} · {{ profile.color_label }}{% endif %}{% if profile.sides_label %} · {{ profile.sides_label }}{% endif %}{% if profile.paper_label %} · {{ profile.paper_label }}{% endif %}</span>
-        </span>
-        <svg class="ico chev" aria-hidden="true"><use href="/static/icons.svg?v=52#chevron"/></svg>
-      </summary>
-      <div class="driver-panel">
-        {% if groups_on %}<p class="note">{% if profile.access %}Groups: {{ profile.access|join(', ') }}.{% else %}No group has this printer yet.{% endif %} <a href="/users">Users</a></p>{% endif %}
-        <div class="driver-actions">
-          <a class="btn" href="/printers/{{ printer.id }}/job?driver={{ profile.share_name | urlencode }}"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v=52#edit"/></svg>Edit printer settings</a>
-          {% if not original %}
-          <form method="post" action="/printers/{{ printer.id }}/drivers/{{ profile.id }}/remove" onsubmit="return confirm('Remove this preset? The main printer stays.')">
-            <button class="btn bad" type="submit"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v=52#trash"/></svg>Remove</button>
-          </form>
+
+  <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
+    <div class="lg:col-span-2 space-y-4">
+      <div class="inline-flex bg-raised border border-line rounded-lg p-1 copier-tabs" role="tablist" aria-label="This copier">
+        <button class="seg {{ 'seg-on' if page_tab != 'scans' and page_tab != 'notices' else '' }}" type="button" role="tab" data-copier="printers" aria-selected="{{ 'true' if page_tab != 'scans' and page_tab != 'notices' else 'false' }}">Printers</button>
+        <button class="seg {{ 'seg-on' if page_tab == 'scans' else '' }}" type="button" role="tab" data-copier="scans" aria-selected="{{ 'true' if page_tab == 'scans' else 'false' }}">Scans</button>
+        <button class="seg {{ 'seg-on' if page_tab == 'notices' else '' }}" type="button" role="tab" data-copier="notices" data-notices-tab aria-selected="{{ 'true' if page_tab == 'notices' else 'false' }}">Notices{% if notices %} · {{ notices|length }}{% endif %}</button>
+      </div>
+
+      <div class="mpanel {{ 'mpanel-on' if page_tab != 'scans' and page_tab != 'notices' else '' }}" id="panel-printers">
+        <div class="bg-surface border border-line rounded-2xl p-5">
+          <h2 class="text-base font-semibold text-ink">Printers for this copier</h2>
+          <p class="text-sm text-muted mt-0.5 mb-4 max-w-xl">What employees see in Printers &amp; scanners. The first is the main printer; add more presets with their own settings.</p>
+          {% if profiles|length > 4 %}
+          <div class="package-tools mb-3">
+            <input id="driver-filter" type="search" placeholder="Find a driver" aria-label="Find a driver">
+          </div>
+          {% endif %}
+          <div class="space-y-3" id="driver-list">
+            {% for profile in profiles %}
+            {% set original = profile.share_name == printer.shared_name %}
+            <details class="printer-preset rounded-xl border border-line" data-find="{{ profile.share_name }} {{ profile.color_label }} {{ profile.sides_label }}" {% if loop.first %}open{% endif %} {% if loop.index > 4 %}hidden{% endif %}>
+              <summary class="flex items-center gap-3 p-4 cursor-pointer">
+                <div class="w-9 h-9 rounded-lg bg-raised border border-line grid place-items-center text-muted shrink-0">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M14 3v5h5"/><path d="M6 3h8l5 5v11a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/></svg>
+                </div>
+                <div class="min-w-0 flex-1">
+                  <div class="flex items-center gap-2">
+                    <span class="text-sm font-semibold text-ink truncate">{{ profile.share_name }}</span>
+                    {% if original %}<span class="inline-flex items-center rounded-full bg-accent-soft text-accent px-2 py-0.5 text-[10px] font-bold tracking-wide shrink-0">MAIN</span>{% endif %}
+                  </div>
+                  <div class="text-xs text-muted mt-0.5">{% if original %}Main printer{% else %}Preset{% endif %}{% if profile.color_label %} · {{ profile.color_label }}{% endif %}{% if profile.sides_label %} · {{ profile.sides_label }}{% endif %}{% if profile.paper_label %} · {{ profile.paper_label }}{% endif %}</div>
+                </div>
+                <svg class="chev text-muted shrink-0 transition-transform" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
+              </summary>
+              <div class="px-4 pb-4 pt-1">
+                <div class="border-t border-line pt-4">
+                  {% if groups_on %}<p class="text-sm text-muted mb-3">{% if profile.access %}Groups: {{ profile.access|join(', ') }}.{% else %}No group has this printer yet.{% endif %} <a class="text-accent font-medium" href="/users">Users</a></p>{% endif %}
+                  <div class="flex items-center gap-2 flex-wrap">
+                    <a class="inline-flex items-center gap-1.5 rounded-lg bg-accent text-accent-ink px-3 py-2 text-sm font-semibold hover:bg-accent-dark" href="/printers/{{ printer.id }}/job?driver={{ profile.share_name | urlencode }}">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                      Edit printer settings
+                    </a>
+                    {% if not original %}
+                    <form method="post" action="/printers/{{ printer.id }}/drivers/{{ profile.id }}/remove" onsubmit="return confirm('Remove this preset? The main printer stays.')">
+                      <button class="rounded-lg border border-line text-bad px-3 py-2 text-sm font-semibold hover:bg-bad-bg" type="submit">Remove</button>
+                    </form>
+                    {% endif %}
+                  </div>
+                  {% if original %}
+                  <form class="mt-4" method="post" action="/printers/{{ printer.id }}/share">
+                    <label class="block text-sm text-muted mb-1">Printer name
+                      <input name="share" value="{{ printer.shared_name }}" class="w-full bg-surface border border-line rounded-lg px-3 py-2 text-sm text-ink">
+                    </label>
+                    <p class="text-xs text-muted mt-1">The name employees see. The main printer keeps this name.</p>
+                    <div class="mt-3 flex items-center gap-2 flex-wrap">
+                      <button class="rounded-lg border border-line bg-raised text-ink px-3 py-2 text-sm font-semibold hover:border-accent" type="submit">Save name</button>
+                      <button class="rounded-lg bg-accent text-accent-ink px-3 py-2 text-sm font-semibold hover:bg-accent-dark" type="submit" formaction="/printers/{{ printer.id }}/provision">Create shared printer</button>
+                      <span class="tip">
+                        <button class="tip-btn" type="button" aria-expanded="false" aria-controls="provision-tip" aria-label="About Create shared printer">
+                          <svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v=65#info"/></svg>
+                        </button>
+                        <span class="tip-bubble" id="provision-tip" hidden>This creates the shared printer on this office PC. It uses the printer name above and the driver file already saved here. Windows shares that name. A Windows computer adds it with TraKoRi-Connect. A phone or a Mac can see it in the print menu. Do this once. Windows may ask you to allow it.</span>
+                      </span>
+                    </div>
+                    <input type="hidden" name="airprint" value="1">
+                  </form>
+                  {% endif %}
+                </div>
+              </div>
+            </details>
+            {% endfor %}
+          </div>
+          {% if profiles|length > 4 %}
+          <button class="mt-3 rounded-lg border border-line bg-raised text-ink px-3 py-2 text-sm font-semibold hover:border-accent" type="button" id="driver-more">Show all {{ profiles|length }} printers</button>
+          <script>
+          (function () {
+            const rows = [...document.querySelectorAll("#driver-list .printer-preset")];
+            const more = document.getElementById("driver-more");
+            const filter = document.getElementById("driver-filter");
+            let open = false;
+            function paint() {
+              const query = (filter && filter.value || "").trim().toLowerCase();
+              rows.forEach((row, index) => {
+                const match = !query || (row.dataset.find || "").toLowerCase().includes(query);
+                row.hidden = !(match && (open || query || index < 4));
+              });
+              if (more) {
+                more.hidden = !!query;
+                more.textContent = open ? "Show fewer" : "Show all " + rows.length + " printers";
+              }
+            }
+            filter?.addEventListener("input", paint);
+            more?.addEventListener("click", () => { open = !open; paint(); });
+          })();
+          </script>
+          {% endif %}
+          <div class="mt-3 flex items-center justify-between gap-3 flex-wrap">
+            <a href="/printers/{{ printer.id }}/job" class="inline-flex items-center gap-1.5 text-sm text-accent font-semibold hover:underline">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 5v14M5 12h14"/></svg>
+              Add a printer preset
+            </a>
+          </div>
+        </div>
+      </div>
+
+      <div class="mpanel {{ 'mpanel-on' if page_tab == 'scans' else '' }}" id="panel-scans">
+        <div class="bg-surface border border-line rounded-2xl p-5">
+          <div class="flex items-start gap-3">
+            <div class="w-9 h-9 rounded-lg grid place-items-center shrink-0 bg-accent-soft text-accent">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 7 8 6 8-6"/></svg>
+            </div>
+            <div class="min-w-0">
+              <h2 class="text-base font-semibold text-ink">Closed relay</h2>
+              {% set scan_mail = scan_mail or {} %}
+              {% if scan_mail.fromAddress or scan_mail.managedAddress %}
+              <p class="text-sm text-muted mt-0.5">Sending as <span class="text-ink font-medium">{{ scan_mail.fromDisplay or "this office" }} &lt;{{ scan_mail.fromAddress or scan_mail.managedAddress }}&gt;</span>. {% if scan_mail.sendMode == "native" %}This office domain is verified.{% else %}Until this office verifies its own domain, scans go out from the TraKoRi address under the office name.{% endif %}</p>
+              {% else %}
+              <p class="text-sm text-muted mt-0.5">The copier sends the scan to this PC. TraKoRi saves it in that person's inbox and emails it. Until this office verifies its own domain, the email comes from the TraKoRi address with this office name.</p>
+              {% endif %}
+            </div>
+          </div>
+
+          {% if scan_listening and not scan_on_network %}
+          <div class="mt-4 rounded-lg p-3 text-sm bg-bad-bg text-ink">This PC is not on the copier network. The copier cannot reach {{ scan_server }} until this PC is back on that network.</div>
+          {% endif %}
+
+          <div class="mt-5 space-y-4">
+            <div class="flex gap-3">
+              <div class="stepnum w-6 h-6 rounded-full grid place-items-center text-xs font-bold shrink-0">1</div>
+              <div class="min-w-0">
+                <div class="text-sm font-semibold text-ink">The copier sends to this PC</div>
+                <div class="text-sm text-muted mt-0.5 leading-relaxed">Each scan goes to TraKoRi at <span class="text-ink font-medium">{{ scan_server }}, port {{ scan_port }}</span>. This is not a mail server out on the internet.</div>
+              </div>
+            </div>
+            <div class="flex gap-3">
+              <div class="stepnum w-6 h-6 rounded-full grid place-items-center text-xs font-bold shrink-0">2</div>
+              <div class="min-w-0">
+                <div class="text-sm font-semibold text-ink">TraKoRi takes it in</div>
+                <div class="text-sm text-muted mt-0.5 leading-relaxed">It saves the scan to that person's inbox. The copier signs in as <span class="text-ink font-medium">{{ relay_user }}</span>, so only this copier can hand off here.</div>
+              </div>
+            </div>
+            <div class="flex gap-3">
+              <div class="stepnum w-6 h-6 rounded-full grid place-items-center text-xs font-bold shrink-0">3</div>
+              <div class="min-w-0">
+                <div class="text-sm font-semibold text-ink">Then it's emailed out</div>
+                <div class="text-sm text-muted mt-0.5 leading-relaxed">TraKoRi emails the scan from the office sending address to each allowed recipient, signed so it lands in the inbox.</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="mt-5 pt-5 border-t border-line">
+            <h3 class="text-sm font-semibold text-ink mb-3">Connect this copier</h3>
+            <form method="post" action="/printers/{{ printer.id }}/scan-connect">
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-sm text-muted mb-1">Copier username
+                    <input name="admin_user" value="{{ admin_user }}" autocomplete="off" class="w-full bg-surface border border-line rounded-lg px-3 py-2 text-sm text-ink">
+                  </label>
+                </div>
+                <div>
+                  <label class="block text-sm text-muted mb-1">Copier password
+                    <input name="admin_password" type="password" autocomplete="off" placeholder="Leave blank if none" class="w-full bg-surface border border-line rounded-lg px-3 py-2 text-sm text-ink placeholder:text-muted">
+                  </label>
+                </div>
+              </div>
+              <p class="text-xs text-muted mt-2">Undo puts the previous mail server back. This does not erase other settings on the copier.</p>
+              <div class="mt-3 flex items-center gap-2 flex-wrap">
+                <button class="inline-flex items-center gap-1.5 rounded-lg bg-accent text-accent-ink px-3 py-2 text-sm font-semibold hover:bg-accent-dark" type="submit" onclick="return confirm('Point this copier at TraKoRi? TraKoRi will receive the scan, save it, and email it.')">Connect this copier to TraKoRi</button>
+                {% if scan_undo %}
+                <button class="rounded-lg border border-line bg-raised text-ink px-3 py-2 text-sm font-semibold hover:border-accent" type="submit" formaction="/printers/{{ printer.id }}/scan-connect/undo" onclick="return confirm('Put the previous mail server back on this copier?')">Undo</button>
+                {% endif %}
+              </div>
+            </form>
+          </div>
+
+          {% if scan_listening %}
+          <details class="mt-4 rounded-xl border border-line">
+            <summary class="flex items-center gap-2 p-3.5 cursor-pointer text-sm font-semibold text-ink">
+              <svg class="chev text-muted transition-transform" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
+              Set it on the copier by hand
+            </summary>
+            <div class="px-3.5 pb-3.5">
+              <p class="text-sm text-muted mb-3">If Connect cannot write to this copier, type these into its own Scan-to-email settings:</p>
+              <div class="rounded-lg overflow-hidden border border-line divide-y divide-line text-sm">
+                <div class="flex items-center justify-between px-4 py-2.5 bg-raised"><span class="text-muted">Server</span><span class="text-ink font-semibold" style="font-variant-numeric:tabular-nums">{{ scan_server }}</span></div>
+                <div class="flex items-center justify-between px-4 py-2.5 bg-raised"><span class="text-muted">Port</span><span class="text-ink font-semibold" style="font-variant-numeric:tabular-nums">{{ scan_port }}</span></div>
+                <div class="flex items-center justify-between px-4 py-2.5 bg-raised"><span class="text-muted">Username</span><span class="text-ink font-semibold">{{ relay_user }}</span></div>
+                <div class="flex items-center justify-between px-4 py-2.5 bg-raised"><span class="text-muted">Sender email</span><span class="text-ink font-semibold">{{ scan_sender }}</span></div>
+                <div class="flex items-center justify-between px-4 py-2.5 bg-raised"><span class="text-muted">Email from</span><span class="text-ink font-semibold">{{ scan_mail.fromAddress or scan_mail.managedAddress or "the TraKoRi address" }}</span></div>
+              </div>
+              <div class="mt-3">
+                <label class="block text-sm text-muted mb-1">Password TraKoRi gives the copier
+                  <span class="secret-row">
+                    <input type="password" value="{{ relay_password }}" readonly autocomplete="off">
+                    <button class="rounded-lg border border-line bg-raised text-ink px-3 py-2 text-sm font-semibold hover:border-accent" type="button" data-toggle-secret>Show</button>
+                  </span>
+                </label>
+                <p class="text-xs text-muted mt-1">Security stays off. Sign-in stays on.</p>
+              </div>
+            </div>
+          </details>
+          {% else %}
+          <p class="text-sm text-muted mt-4">Save the closed relay on the Scans page before connecting this copier.</p>
           {% endif %}
         </div>
-        {% if original %}
-        <form class="share-form" method="post" action="/printers/{{ printer.id }}/share">
-          <label>Printer name <input name="share" value="{{ printer.shared_name }}"></label>
-          <p class="note">This is the name employees see in Printers &amp; scanners. The main printer keeps this name.</p>
-          <div class="actions">
-            <button class="btn quiet" type="submit"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v=52#check"/></svg>Save name</button>
-            <button class="btn" type="submit" formaction="/printers/{{ printer.id }}/provision"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v=52#download"/></svg>Create shared printer</button>
-            <span class="tip">
-              <button class="tip-btn" type="button" aria-expanded="false" aria-controls="provision-tip" aria-label="About Create shared printer">
-                <svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v=65#info"/></svg>
-              </button>
-              <span class="tip-bubble" id="provision-tip" hidden>This creates the shared printer on this office PC. It uses the printer name above and the driver file already saved here. Windows shares that name. A Windows computer adds it with TraKoRi-Connect. A phone or a Mac can see it in the print menu. Do this once. Windows may ask you to allow it.</span>
-            </span>
-          </div>
-          <input type="hidden" name="airprint" value="1">
-        </form>
-        {% endif %}
       </div>
-    </details>
-    {% endfor %}
+
+      <div class="mpanel {{ 'mpanel-on' if page_tab == 'notices' else '' }}" id="panel-notices">
+        <div class="bg-surface border border-line rounded-2xl p-5">
+          <h2 class="text-base font-semibold text-ink">Notices</h2>
+          <p class="text-sm text-muted mt-0.5 mb-4">Warnings, errors, and other facts this office should see for this copier.</p>
+          <div id="copier-notices" data-printer="{{ printer.id }}">
+          {% if notices %}
+          <ul class="divide-y divide-line border border-line rounded-xl overflow-hidden">
+            {% for item in notices %}
+            <li class="px-4 py-3 flex items-start gap-3">
+              <span class="mt-0.5 w-8 h-8 rounded-lg grid place-items-center shrink-0 {{ 'bg-bad-bg text-bad' if item.level == 'error' else 'bg-warn-bg text-warn' }}" aria-hidden="true">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 9v4m0 4h.01M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/></svg>
+              </span>
+              <div class="min-w-0">
+                <div class="text-sm font-semibold text-ink">{{ item.title }}</div>
+                <div class="text-sm text-muted mt-0.5">{{ item.text }}</div>
+              </div>
+            </li>
+            {% endfor %}
+          </ul>
+          {% else %}
+          <p class="text-sm text-muted">Nothing needs a look on this copier right now.</p>
+          {% endif %}
+          </div>
+          <details class="mt-4 rounded-xl border border-line">
+            <summary class="flex items-center gap-2 p-3.5 cursor-pointer text-sm font-semibold text-ink">
+              <svg class="chev text-muted transition-transform" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
+              Service dates
+            </summary>
+            <div class="px-3.5 pb-3.5">
+              <p class="text-sm text-muted" data-open="{{ 'predict' if open_panel == 'predict' else '' }}">Days left use office days. {{ monitor.prediction.history if monitor.prediction else "" }}</p>
+              <form class="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3" method="post" action="/printers/{{ printer.id }}/prediction">
+                <input type="hidden" name="which" value="dates">
+                <label class="block text-sm text-muted">In service <input name="in_service" value="{{ printer.in_service or '' }}" class="w-full bg-surface border border-line rounded-lg px-3 py-2 text-sm text-ink"></label>
+                <label class="block text-sm text-muted">Lease end <input name="lease_end" value="{{ printer.lease_end or '' }}" class="w-full bg-surface border border-line rounded-lg px-3 py-2 text-sm text-ink"></label>
+                <div class="sm:col-span-2"><button class="rounded-lg border border-line bg-raised text-ink px-3 py-2 text-sm font-semibold hover:border-accent" type="submit">Save dates</button></div>
+              </form>
+              <form class="mt-3 grid grid-cols-1 sm:grid-cols-3 gap-3" method="post" action="/printers/{{ printer.id }}/prediction">
+                <input type="hidden" name="which" value="specs">
+                <label class="block text-sm text-muted">Lifetime pages <input name="lifetime_pages" value="{{ monitor.prediction.spec.lifetime_pages if monitor.prediction else '' }}" class="w-full bg-surface border border-line rounded-lg px-3 py-2 text-sm text-ink"></label>
+                <label class="block text-sm text-muted">Monthly pages <input name="monthly_pages" value="{{ monitor.prediction.spec.monthly_pages if monitor.prediction else '' }}" class="w-full bg-surface border border-line rounded-lg px-3 py-2 text-sm text-ink"></label>
+                <label class="block text-sm text-muted">Fuser <input name="fuser" value="{{ monitor.prediction.spec.fuser if monitor.prediction else '' }}" class="w-full bg-surface border border-line rounded-lg px-3 py-2 text-sm text-ink"></label>
+                <div class="sm:col-span-3"><button class="rounded-lg border border-line bg-raised text-ink px-3 py-2 text-sm font-semibold hover:border-accent" type="submit">Save rated figures</button></div>
+              </form>
+            </div>
+          </details>
+        </div>
+      </div>
+    </div>
+
+    <div class="space-y-4">
+      <div class="bg-surface border border-line rounded-2xl p-5">
+        <h3 class="text-sm font-semibold text-ink mb-1">Details</h3>
+        <dl class="text-sm divide-y divide-line">
+          <div class="flex justify-between gap-4 py-2.5"><dt class="text-muted shrink-0">Serial</dt><dd class="{{ 'text-ink' if serial_ok else 'text-warn' }} font-medium text-right break-all">{% if serial_ok %}{{ printer.serial_number }}{% else %}Serial not read — check SNMP{% endif %}</dd></div>
+          <div class="flex justify-between gap-4 py-2.5"><dt class="text-muted shrink-0">MAC</dt><dd class="text-ink font-medium text-right break-all" style="font-variant-numeric:tabular-nums">{{ printer.mac_address }}</dd></div>
+          <div class="flex justify-between gap-4 py-2.5"><dt class="text-muted shrink-0">Driver</dt><dd class="text-ink font-medium text-right break-all">{% if printer.driver_file %}uploaded for this copier{% if printer.driver_name %} · {{ printer.driver_name }}{% endif %}{% elif printer.driver_source %}saved on this PC{% if printer.driver_name %} · {{ printer.driver_name }}{% endif %}{% else %}missing{% endif %}</dd></div>
+          <div class="flex justify-between gap-4 py-2.5"><dt class="text-muted shrink-0">Shared printer</dt><dd class="text-ink font-medium text-right break-all">{% if printer.queue_ready %}created · \\{{ status.host_name }}\{{ printer.shared_name }}{% else %}not created{% endif %}</dd></div>
+          <div class="flex justify-between gap-4 py-2.5"><dt class="text-muted shrink-0">Port</dt><dd class="text-ink font-medium text-right break-all">{{ printer.port_name or ("IP_" ~ printer.ip_address) }}:{{ printer.port_number }}</dd></div>
+        </dl>
+      </div>
+
+      <div class="bg-surface border border-line rounded-2xl p-5">
+        <h3 class="text-sm font-semibold text-ink mb-2">Connection</h3>
+        <div class="flex items-center gap-2 text-sm font-medium {{ 'text-good' if online else 'text-warn' }}">
+          <span class="w-1.5 h-1.5 rounded-full {{ 'bg-good' if online else 'bg-warn' }}"></span>
+          {% if online %}Reachable on the network{% else %}Can't be reached right now{% endif %}
+        </div>
+        <a href="/printers/{{ printer.id }}" class="mt-3 w-full inline-flex items-center justify-center rounded-lg border border-line bg-raised text-ink px-3 py-2 text-sm font-semibold hover:border-accent">Re-check</a>
+      </div>
+
+      <div class="bg-surface border border-line rounded-2xl p-5">
+        <h3 class="text-sm font-semibold text-ink mb-1">Remove</h3>
+        <p class="text-xs text-muted mb-3">Takes this copier off TraKoRi and removes every driver shared for it. A later scan leaves it off until you add it again.</p>
+        <form method="post" action="/printers/{{ printer.id }}/remove" onsubmit="return confirm('Remove this copier and every driver shared for it?')">
+          <button class="w-full inline-flex items-center justify-center gap-1.5 rounded-lg border border-line text-bad px-3 py-2 text-sm font-semibold hover:bg-bad-bg" type="submit">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg>
+            Remove copier
+          </button>
+        </form>
+      </div>
+    </div>
   </div>
-  {% if profiles|length > 4 %}
-  <button class="btn quiet" type="button" id="driver-more">Show all {{ profiles|length }} printers</button>
-  <script>
-  (function () {
-    const rows = [...document.querySelectorAll("#driver-list .driver-card")];
-    const more = document.getElementById("driver-more");
-    const filter = document.getElementById("driver-filter");
-    let open = false;
-    function paint() {
-      const query = (filter && filter.value || "").trim().toLowerCase();
-      rows.forEach((row, index) => {
-        const match = !query || (row.dataset.find || "").toLowerCase().includes(query);
-        row.hidden = !(match && (open || query || index < 4));
-      });
-      if (more) {
-        more.hidden = !!query;
-        more.textContent = open ? "Show fewer" : "Show all " + rows.length + " printers";
-      }
-    }
-    filter?.addEventListener("input", paint);
-    more?.addEventListener("click", () => { open = !open; paint(); });
-  })();
-  </script>
-  {% endif %}
-  <p><a href="/install">How employees add this printer</a></p>
-  <form class="driver" method="post" action="/printers/{{ printer.id }}/remove" onsubmit="return confirm('Remove this copier and every driver shared for it?')">
-    <p>Remove this copier and every driver shared for it. A later scan leaves it off until you add it again.</p>
-    <button class="btn bad" type="submit"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v=52#trash"/></svg>Remove copier</button>
-  </form>
 </section>
+<script>
+document.querySelectorAll("[data-toggle-secret]").forEach((button) => {
+  const input = button.parentElement && button.parentElement.querySelector("input");
+  if (!input) return;
+  button.addEventListener("click", () => {
+    const hidden = input.type === "password";
+    input.type = hidden ? "text" : "password";
+    button.textContent = hidden ? "Hide" : "Show";
+  });
+});
+document.querySelectorAll(".copier-tabs .seg").forEach((tab) => {
+  tab.addEventListener("click", () => {
+    const name = tab.getAttribute("data-copier");
+    document.querySelectorAll(".copier-tabs .seg").forEach((item) => {
+      const on = item === tab;
+      item.classList.toggle("seg-on", on);
+      item.setAttribute("aria-selected", on ? "true" : "false");
+    });
+    document.getElementById("panel-printers").classList.toggle("mpanel-on", name === "printers");
+    document.getElementById("panel-scans").classList.toggle("mpanel-on", name === "scans");
+    document.getElementById("panel-notices").classList.toggle("mpanel-on", name === "notices");
+  });
+});
+(function () {
+  const box = document.getElementById("copier-notices");
+  const tab = document.querySelector("[data-notices-tab]");
+  if (!box) return;
+  const printerId = box.getAttribute("data-printer");
+  const mark = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 9v4m0 4h.01M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/></svg>';
+  function paint(notices) {
+    const rows = Array.isArray(notices) ? notices : [];
+    if (tab) tab.textContent = rows.length ? "Notices · " + rows.length : "Notices";
+    box.replaceChildren();
+    if (!rows.length) {
+      const empty = document.createElement("p");
+      empty.className = "text-sm text-muted";
+      empty.textContent = "Nothing needs a look on this copier right now.";
+      box.appendChild(empty);
+      return;
+    }
+    const list = document.createElement("ul");
+    list.className = "divide-y divide-line border border-line rounded-xl overflow-hidden";
+    rows.forEach((item) => {
+      const line = document.createElement("li");
+      line.className = "px-4 py-3 flex items-start gap-3";
+      const icon = document.createElement("span");
+      icon.className = "mt-0.5 w-8 h-8 rounded-lg grid place-items-center shrink-0 " + (item.level === "error" ? "bg-bad-bg text-bad" : "bg-warn-bg text-warn");
+      icon.setAttribute("aria-hidden", "true");
+      icon.innerHTML = mark;
+      const body = document.createElement("div");
+      body.className = "min-w-0";
+      const title = document.createElement("div");
+      title.className = "text-sm font-semibold text-ink";
+      title.textContent = item.title || "";
+      const text = document.createElement("div");
+      text.className = "text-sm text-muted mt-0.5";
+      text.textContent = item.text || "";
+      body.appendChild(title);
+      body.appendChild(text);
+      line.appendChild(icon);
+      line.appendChild(body);
+      list.appendChild(line);
+    });
+    box.appendChild(list);
+  }
+  function refresh() {
+    fetch("/api/printers/" + encodeURIComponent(printerId) + "/notices", { headers: { "Accept": "application/json" } })
+      .then((response) => response.ok ? response.json() : null)
+      .then((body) => { if (body) paint(body.notices); })
+      .catch(() => {});
+  }
+  refresh();
+  window.setInterval(refresh, 8000);
+})();
+</script>
 <script>
 (function () {
   document.querySelectorAll(".tip").forEach(function (tip) {

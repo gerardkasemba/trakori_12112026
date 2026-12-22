@@ -75,13 +75,22 @@ def remember(db: DB, view: dict[str, Any]) -> None:
     db.set_setting("copier_smtp_host", str(view.get("host") or ""))
     db.set_setting("copier_smtp_port", str(view.get("port") or ""))
     db.set_setting("copier_smtp_user", str(view.get("user") or ""))
-    db.set_setting("copier_smtp_reply", str(view.get("reply") or ""))
+    reply = str(view.get("reply") or "").strip()
+    if reply or not (db.setting("copier_smtp_reply") or "").strip():
+        db.set_setting("copier_smtp_reply", reply)
     db.set_setting("copier_smtp_security", str(view.get("security") or ""))
     db.set_setting("copier_smtp_auth", str(view.get("auth") or ""))
+    db.set_setting("copier_smtp_certificate", str(view.get("certificate") or ""))
     secret = kept_password(str(view.get("password") or ""))
-    # A pull that does not include a password must not keep one from another copier.
-    db.set_setting("copier_smtp_password", secret)
-    db.set_setting("copier_smtp_password_set", "1" if secret or view.get("password_set") else "0")
+    if secret:
+        db.set_setting("copier_smtp_password", secret)
+        db.set_setting("copier_smtp_password_set", "1")
+    elif view.get("password_set") or db.setting("copier_smtp_password"):
+        # The copier hid its password. Keep the one typed here so Send can write it.
+        db.set_setting("copier_smtp_password_set", "1")
+    else:
+        db.set_setting("copier_smtp_password", "")
+        db.set_setting("copier_smtp_password_set", "0")
 
 
 def describe(view: dict[str, Any], *, pulled: bool) -> str:
@@ -94,18 +103,22 @@ def describe(view: dict[str, Any], *, pulled: bool) -> str:
         parts.append(f"Port {view['port']}.")
     if view.get("security"):
         parts.append(f"Security {view['security']}.")
+    if view.get("certificate_name"):
+        parts.append(f"Certificate verification is {view['certificate_name']}.")
     if view.get("user"):
         parts.append(f"User {view['user']}.")
     if view.get("reply"):
-        parts.append(f"Reply {view['reply']}.")
+        parts.append(f"Sender {view['reply']}.")
     if view.get("auth"):
         parts.append(f"Sign-in {view['auth']}.")
     if view.get("password"):
-        parts.append("Password read.")
+        parts.append("Password read." if pulled else "Password saved.")
     elif view.get("password_set"):
         parts.append("A password is already on the copier.")
     elif view.get("host") and str(view.get("auth") or "").strip().lower() in {"on", "1", "true", "yes"}:
         parts.append("The copier does not send its mail password. Type it in the password box.")
+    if view.get("detail"):
+        parts.append(str(view["detail"]))
     return " ".join(parts)
 
 

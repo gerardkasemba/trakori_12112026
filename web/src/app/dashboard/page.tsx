@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ConnectionBadge } from "@/components/status";
 import { requireDealer } from "@/lib/dealer";
+import { canEditClients } from "@/lib/roles";
 import { ago, connectionOf, lowSupplies } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
 import type { Client, Copier, Host } from "@/lib/types";
@@ -24,7 +25,8 @@ function attentionOf(copiers: Row["copiers"]): number {
 }
 
 export default async function ClientsPage({ searchParams }: { searchParams: Promise<{ deleted?: string }> }) {
-  const { dealer } = await requireDealer();
+  const { dealer, role } = await requireDealer();
+  const editor = canEditClients(role);
   const { deleted } = await searchParams;
   const supabase = await createClient();
   const { data } = await supabase
@@ -49,7 +51,7 @@ export default async function ClientsPage({ searchParams }: { searchParams: Prom
           <p className="eyebrow">{dealer.company_name}</p>
           <h1 className="mt-1 text-3xl font-semibold">Clients</h1>
         </div>
-        {dealer.status === "active" ? (
+        {dealer.status === "active" && editor && rows.length > 0 ? (
           <Link href="/dashboard/clients/new" className="btn btn-primary">
             Add client
           </Link>
@@ -79,7 +81,7 @@ export default async function ClientsPage({ searchParams }: { searchParams: Prom
             Add a client to get their access code. They enter it in TraKoRi under Settings › Dealer connection, and
             their copiers appear here.
           </p>
-          {dealer.status === "active" ? (
+          {dealer.status === "active" && editor ? (
             <Link href="/dashboard/clients/new" className="btn btn-primary mt-6">
               Add your first client
             </Link>

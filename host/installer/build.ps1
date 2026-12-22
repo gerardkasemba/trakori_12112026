@@ -2,6 +2,7 @@
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
+& "$PSScriptRoot\make_wizard_images.ps1"
 & .\.venv\Scripts\python.exe -m PyInstaller --noconfirm TraKoRiEngine.spec
 $iscc = @(
     "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe",

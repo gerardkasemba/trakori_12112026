@@ -11,7 +11,7 @@ if not exist "%PY%" (
 sc stop TraKoRiService >nul 2>&1
 sc delete TraKoRiService >nul 2>&1
 sc create TraKoRiService binPath= "\"%PY%\" \"%SERVICE%\"" start= auto DisplayName= "TraKoRi"
-sc failure TraKoRiService reset= 86400 actions= restart/5000/restart/10000/restart/60000
+sc failure TraKoRiService reset= 86400 actions= restart/1000/restart/5000/restart/30000
 sc start TraKoRiService
 netsh advfirewall firewall add rule name="TraKoRi Web" dir=in action=allow protocol=TCP localport=8080
 netsh advfirewall firewall add rule name="TraKoRi mDNS" dir=in action=allow protocol=UDP localport=5353

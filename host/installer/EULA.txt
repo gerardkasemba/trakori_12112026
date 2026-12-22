@@ -1,0 +1,173 @@
+TraKoRi End User License Agreement
+December 12, 2026
+
+1. Agreement
+
+This End User License Agreement (the "Agreement") is between [TraKoRi LLC], a [Massachusetts] limited liability company ("TraKoRi", "we", "us"), and the business or organization that installs or uses the Software ("you"). The person who accepts this Agreement confirms that they are authorized to accept it for that business.
+
+By clicking "I accept", installing, or using the Software, you agree to this Agreement. If you do not agree, do not install or use the Software.
+
+2. Definitions
+
+Software: the TraKoRi host program, TraKoRi-Connect, their installers, updates and documentation.
+
+Host PC: the one computer in your office on which the TraKoRi host program is installed.
+
+Cloud Service: our websites and online services that TraKoRi connects to, including license activation, license renewal and the dealer connection.
+
+License Key: the code we issue that activates a paid license on one Host PC.
+
+Trial: the free evaluation period described in section 4.
+
+Subscription: a paid monthly or yearly license bought from us.
+
+Dealer: a copier dealer or service company that has an agreement with us and provides TraKoRi to its clients.
+
+Paid Features: every feature of the Software other than printing to printers already shared by the Software.
+
+3. License grant
+
+Subject to this Agreement, we grant you a limited, non-exclusive, non-transferable, revocable license to install and use the Software for your internal business purposes:
+
+1. on one Host PC for each Trial, Subscription or Dealer connection; and
+2. on any number of your employees' computers and devices, only to print to and scan from your office's copiers through that Host PC.
+
+The Software is licensed, not sold. We and our licensors keep all rights not expressly granted to you.
+
+4. Free trial
+
+You may use the full Software free of charge for a trial period of [30] days from the first time it runs on a Host PC. One Trial is allowed per Host PC and per business. Reinstalling the Software, changing the computer's settings or using a new account to start another Trial is not allowed.
+
+When the Trial ends, you need a Subscription or a Dealer connection to keep using the Paid Features. After a grace period of [7] days, the Paid Features stop working. Printing to printers already shared by the Software continues.
+
+5. Subscriptions and payment
+
+Price. Subscriptions are offered monthly or yearly at the prices shown on our pricing page at [trakori.com/pricing] when you buy. Prices do not include taxes; you pay any sales, use or similar taxes that apply.
+
+Automatic renewal. Your Subscription renews automatically at the end of each monthly or yearly period, and we charge your payment method on file, until you cancel. We send a receipt for each payment. For yearly Subscriptions, we email you at least [30] days before each renewal.
+
+Price changes. We may change our prices. A new price applies to your Subscription only from its next renewal, and only after we have emailed you at least 30 days in advance. If you do not agree, you may cancel before the renewal.
+
+Cancelling. You can cancel at any time from your account at [trakori.com/account]. Cancelling stops future renewals. You keep the Paid Features until the end of the period you already paid for, followed by the grace period in section 4.
+
+Refunds. Payments are non-refundable, except where required by law or where we decide otherwise in writing. [Optional: You may request a full refund within 14 days of your first payment.]
+
+Failed payments. If a payment fails, we and our payment processor will retry it and notify you. If payment is still not received when your License Key expires, the Paid Features stop working after the grace period.
+
+Payment processing. Payments are processed by Stripe. We do not receive or store your full card number.
+
+6. Use through a copier dealer
+
+If a Dealer gives you an access code, your use of the Software is covered by that Dealer's agreement with us for as long as the Host PC stays connected to that Dealer. You do not pay us directly for that use.
+
+What the Dealer sees. While connected, the Software sends the device information described in section 9 to your Dealer, so the Dealer can monitor and service your copiers. You can disconnect at any time from Settings, Dealer connection.
+
+Disconnection. If you or the Dealer end the connection, or the Dealer's account is suspended, the Paid Features stop working after the grace period in section 4 unless you buy a Subscription. A new free Trial is not provided.
+
+Your contract with the Dealer. Your service, lease or supply contract with the Dealer is between you and the Dealer. We are not a party to it and are not responsible for the Dealer's services.
+
+7. License keys and activation
+
+Each License Key activates the Software on one Host PC at a time. To move it to another computer, use the "Move the license to this PC" option; the license then stops working on the old computer.
+
+The Software checks the License Key on the Host PC and contacts the Cloud Service from time to time to activate and renew it. When it cannot reach the Cloud Service, it keeps working until the License Key's expiry date.
+
+Your License Key is confidential. Do not share or publish it. You are responsible for all use of your License Key.
+
+We may refuse to renew, or may revoke, a License Key used in breach of this Agreement, after a refund or chargeback, or after a payment is reversed.
+
+8. Restrictions
+
+You must not, and must not allow anyone else to:
+
+1. use the Software on more Host PCs than you have licenses for, or for longer than your Trial or Subscription allows;
+2. remove, disable, bypass or interfere with the License Key, the trial period, activation or any other licensing check;
+3. create, share or use a modified, "cracked" or unofficial copy of the Software or a License Key generator;
+4. copy, modify, translate or create works based on the Software, except as allowed by law that cannot be waived;
+5. reverse engineer, decompile or disassemble the Software, except to the extent the law expressly allows despite this restriction;
+6. sell, rent, lease, lend, sublicense or otherwise give the Software or a License Key to anyone else, or use the Software to provide services to other businesses, unless you are a Dealer with a written agreement with us;
+7. remove or change any copyright, trademark or license notice in the Software;
+8. use the Software to access copiers, networks or accounts you are not authorized to access, or in a way that breaks any law; or
+9. try to break, overload or gain unauthorized access to the Cloud Service.
+
+Using the Software in breach of this section is unlicensed use, and we may end your license under section 14 and recover the fees you would have owed.
+
+9. Data and privacy
+
+The Software runs on your Host PC, and your documents, scans and print jobs stay on your network. The Software sends to the Cloud Service only:
+
+- for licensing: your License Key, a one-way code derived from the Host PC's identity, the computer name, the Software version and the date of each check; and
+- when connected to a Dealer: copier model, serial number, network address, status, page counters, supply levels, alerts, service codes and forecasts.
+
+The Software does not send document contents, scans, file names, people's names, or the passwords and addresses saved in the Software or on your copiers. Our [Privacy Policy at trakori.com/privacy] explains how we handle this information, how long we keep it and your choices. By using the Cloud Service, you confirm that you are allowed to share this information with us and, if connected, with your Dealer.
+
+10. Updates and changes
+
+We may release updates that fix problems, add or change features, or keep the Software working with new copiers and new versions of Windows, macOS and Linux. Some updates may be required to keep using the Cloud Service. We may change or stop features of the Cloud Service; if we stop the Cloud Service entirely, we will give at least [90] days' notice and refund any prepaid Subscription fees for the unused period.
+
+11. Third-party software and copier makers
+
+Open-source components. The Software includes components licensed by third parties under open-source licenses. Those licenses are listed in the THIRD-PARTY-NOTICES file installed with the Software. Where an open-source license gives you rights that this Agreement would otherwise restrict, the open-source license governs for that component only.
+
+Copier makers. Canon, Ricoh, Konica Minolta, Kyocera, Sharp, HP, Xerox, Lexmark, Toshiba and other names are trademarks of their owners. We use them only to describe which copiers the Software works with. We are not affiliated with or endorsed by those companies.
+
+Drivers and copier software. Printer drivers you upload or install through the Software are provided by their makers under their own license terms, which you are responsible for following. Changing a copier's settings through the Software, such as its address book or email settings, does not change your agreements with the copier maker or your Dealer.
+
+12. Your responsibilities
+
+You are responsible for:
+
+- having the right to install the Software on the Host PC and to let it manage the copiers and printers on your network;
+- the security of your network, the Host PC and the administrator passwords used with the Software, including changing copiers' factory passwords when the Software tells you they still work;
+- backing up your data, scans and settings;
+- who in your office can sign in to the Software's admin pages; and
+- following the laws that apply to the documents you print and scan, including privacy and record-keeping laws for your industry.
+
+The Software can change settings on your copiers and computers, such as printer queues, drivers, address books and scan destinations, when you or someone you authorize tells it to. Check those changes before relying on them.
+
+13. Ownership and feedback
+
+The Software, the Cloud Service and the TraKoRi name and logos belong to us and our licensors and are protected by copyright, trademark and other laws. If you send us ideas or suggestions, we may use them without any obligation to you.
+
+14. Termination
+
+By you. You may stop using the Software at any time by cancelling your Subscription and uninstalling it.
+
+By us. We may suspend or end your license if you materially breach this Agreement and do not fix the breach within [14] days after we notify you. We may act at once, without that notice period, for a breach of section 8 or for non-payment after the grace period.
+
+What happens next. When your license ends, the Paid Features stop working and you must stop using them. Printing to printers already shared by the Software may continue until you uninstall it, but no further license is granted. Sections 8, 11, 13, 15, 16, 17, 18 and 19 continue after termination.
+
+15. Warranty disclaimer
+
+THE SOFTWARE AND THE CLOUD SERVICE ARE PROVIDED "AS IS" AND "AS AVAILABLE". TO THE FULLEST EXTENT ALLOWED BY LAW, WE DISCLAIM ALL WARRANTIES, EXPRESS OR IMPLIED, INCLUDING WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, TITLE AND NON-INFRINGEMENT. WE DO NOT WARRANT THAT THE SOFTWARE WILL BE ERROR-FREE OR UNINTERRUPTED, THAT IT WILL WORK WITH EVERY COPIER, DRIVER, NETWORK OR OPERATING SYSTEM, OR THAT ITS ALERTS, SUPPLY LEVELS, FORECASTS OR SECURITY CHECKS WILL BE ACCURATE OR COMPLETE. FORECASTS ARE ESTIMATES ONLY.
+
+16. Limitation of liability
+
+TO THE FULLEST EXTENT ALLOWED BY LAW:
+
+1. WE WILL NOT BE LIABLE FOR ANY INDIRECT, INCIDENTAL, SPECIAL, CONSEQUENTIAL OR PUNITIVE DAMAGES, OR FOR LOST PROFITS, REVENUE, DATA, BUSINESS OR GOODWILL, OR FOR DOWNTIME, EVEN IF WE WERE TOLD THEY WERE POSSIBLE; AND
+2. OUR TOTAL LIABILITY FOR ALL CLAIMS RELATED TO THE SOFTWARE, THE CLOUD SERVICE OR THIS AGREEMENT WILL NOT EXCEED THE AMOUNT YOU PAID US IN THE 12 MONTHS BEFORE THE EVENT THAT GAVE RISE TO THE CLAIM, OR [US $100] IF YOU PAID NOTHING.
+
+Some jurisdictions do not allow some of these limits, so they apply to you only as far as the law allows.
+
+17. Indemnity
+
+You will defend and hold us harmless from claims by third parties arising from your breach of section 8, your use of the Software to access copiers, networks or accounts without authorization, or the documents you print or scan with it.
+
+18. Governing law and disputes
+
+This Agreement is governed by the laws of the Commonwealth of [Massachusetts], without regard to its conflict-of-law rules. The courts located in [Suffolk County, Massachusetts] have exclusive jurisdiction over any dispute arising from this Agreement, and both parties consent to those courts. Before starting a claim, each party will first try to resolve the dispute by contacting the other in writing and talking in good faith for at least 30 days. Either party may ask a court for urgent relief to protect its intellectual property at any time.
+
+19. General
+
+Whole agreement. This Agreement, our Privacy Policy and the terms shown when you buy a Subscription are the whole agreement between you and us about the Software, and replace any earlier understanding.
+
+Changes to this Agreement. We may update this Agreement. We will show the new version in the Software or by email at least 30 days before it applies to an existing Subscription; it applies to you from your next renewal or when you accept it, whichever comes first. If you do not agree, you may cancel before then.
+
+Assignment. You may not transfer this Agreement without our written consent. We may transfer it to a company that acquires our business or the Software.
+
+Severability and waiver. If a court finds part of this Agreement unenforceable, the rest stays in force. Not enforcing a right is not a waiver of it.
+
+Export. You will not use or export the Software in breach of U.S. export control or sanctions laws.
+
+Notices. We send notices to the email address on your account. You can reach us at [support@trakori.com] or [TraKoRi LLC, street address, city, state, ZIP].

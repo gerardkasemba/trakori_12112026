@@ -14,6 +14,46 @@
   <div><dt>This computer</dt><dd>{{ computer }}</dd></div>
   <div><dt>Session</dt><dd>12 hours</dd></div>
 </dl>
+<section class="panel" aria-labelledby="coverage-title">
+  <h2 id="coverage-title">How this office is covered</h2>
+  {% if covered %}
+  <p>Covered by your dealer. This PC does not use a trial or its own plan.</p>
+  {% elif view.company %}
+  <p><strong>Licensed to {{ view.company }}.</strong> {{ view.plan }}{% if view.until %}, valid until {{ view.until }}{% endif %}. {{ shared }} copier{{ "" if shared == 1 else "s" }} shared{% if view.limit %} of {{ view.limit }}{% endif %}.</p>
+  {% elif view.note %}
+  <p class="trial-count">{{ view.note }}</p>
+  {% elif view.banner %}
+  <p class="flash {{ view.tone }}">{{ view.banner }}</p>
+  {% else %}
+  <p>This PC is not on a trial or a license yet.</p>
+  {% endif %}
+  {% if not covered %}
+  <p class="note">A dealer code, a license key you already bought, or a flat monthly or yearly plan. Without one of those, one copier can still print and its driver settings can still be changed. Everything else stays off.</p>
+  <div class="coverage-actions">
+    <a class="btn" href="/settings/dealer">I have a dealer code</a>
+    <a class="btn" href="/settings/license">I have a license key</a>
+    <a class="btn" href="{{ pricing_url }}">Buy or change plan</a>
+  </div>
+  {% if view.mode == 'paused' and printers %}
+  <h3>Choose the one copier this office will use</h3>
+  <p class="note">The others stay saved. Only the one you choose can print, and only its driver settings can be changed.</p>
+  <div class="kept-choices">
+    {% for printer in printers %}
+    <form method="post" action="/settings/account/copier">
+      <input type="hidden" name="printer_id" value="{{ printer.id }}">
+      <button class="btn {{ 'quiet' if printer.id != kept_printer else '' }}" type="submit">{% if printer.id == kept_printer %}Using {{ printer.brand }} {{ printer.model }}{% else %}Use {{ printer.brand }} {{ printer.model }}{% endif %}</button>
+    </form>
+    {% endfor %}
+  </div>
+  {% endif %}
+  <h3>Company name</h3>
+  <p class="note">This is the name on the trial. It is not the name of this computer.</p>
+  <form method="post" action="/settings/account/company">
+    <label>Company <input name="company" value="{{ company }}" autocomplete="organization" required></label>
+    <button class="btn" type="submit">Save company</button>
+  </form>
+  {% endif %}
+</section>
 <section class="panel">
   <h2>Username</h2>
   <p class="note">The name shown while this account is signed in. It does not change the password.</p>
@@ -35,9 +75,10 @@
 </section>
 <section class="panel">
   <h2>Where the admin site opens</h2>
-  <p class="note">{% if admin_local_only %}Only this PC can open the admin site. The password stays on this computer. TraKoRi-Connect and scan mail keep working from other computers.{% else %}Another computer on this network can open the admin site. The password is visible on that network.{% endif %}</p>
+  <p class="note">Only this PC can open the admin site. The connection is not encrypted, so the password is not sent to other computers. TraKoRi-Connect and scan mail keep working from other computers.</p>
   <form method="post" action="/settings/account/reach">
-    <label><input type="checkbox" name="local_only" value="1" {% if admin_local_only %}checked{% endif %}> Open the admin site only on this PC</label>
+    <input type="hidden" name="local_only" value="1">
+    <label><input type="checkbox" checked disabled> Open the admin site only on this PC</label>
     <label>Current password <input name="password" type="password" autocomplete="current-password" required></label>
     <button class="btn" type="submit"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v=55#check"/></svg>Save</button>
   </form>

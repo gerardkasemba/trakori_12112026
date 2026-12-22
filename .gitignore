@@ -12,6 +12,7 @@ __pycache__/
 
 # Web (Next.js)
 web/node_modules/
+host/node_modules/
 web/.next/
 web/out/
 web/next-env.d.ts
@@ -27,7 +28,13 @@ web/public/downloads/
 .env
 .env.*
 !.env.example
+*.pem
 supabase/.temp/
+
+# Local leftovers
+trakori.zip
+host/.tmp-office/
+host/.tmp-scanplace/
 
 # OS
 .DS_Store

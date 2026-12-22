@@ -10,6 +10,7 @@ const { checkInSchema, clientSchema, dealerJoinSchema, pairSchema } = await impo
 const { safeNext } = await import("../src/lib/redirects");
 const { connectionOf, lowSupplies } = await import("../src/lib/format");
 const { clientAddress, resetLimits, tooMany } = await import("../src/lib/rate-limit");
+const { knownBrand, sameBrand } = await import("../src/lib/driver-brands");
 
 test("access codes look like TK-XXXX-XXXX-XXXX and are unique", () => {
   const seen = new Set<string>();
@@ -127,4 +128,326 @@ test("connection state and low supplies", () => {
   assert.equal(connectionOf({ last_seen_at: "2026-12-11T10:00:00Z", revoked_at: null }, now), "offline");
   assert.equal(connectionOf({ last_seen_at: "2026-12-11T11:59:00Z", revoked_at: "2026-12-11T11:59:30Z" }, now), "disconnected");
   assert.deepEqual(lowSupplies({ black_toner: 9, cyan_toner: null, unit_drum: 62 }), ["Black toner"]);
+});
+
+test("alerts combine down, jam, service codes and low toner", async () => {
+  const { alertsForCopier, offlineAlert } = await import("../src/lib/attention");
+  const rows = alertsForCopier({
+    id: "c1",
+    name: "Front",
+    status: "Offline",
+    supplies: { black_toner: 8, cyan_toner: 40 },
+    alerts: [{ text: "Paper jam" }, { text: "SC542" }],
+    codes: [],
+  });
+  assert.deepEqual(rows.map((row) => row.kind), ["down", "jam", "service_code", "toner"]);
+  assert.equal(rows[0]?.urgency, 1);
+  assert.equal(rows[3]?.fingerprint, "copier:c1:toner:black_toner");
+  assert.equal(offlineAlert("h1", "Front desk", null).kind, "offline");
+});
+
+test("page counts stay unlabeled until the copier names black or color", async () => {
+  const { splitMeters, pagesUsed, snapshotFrom, billingDate } = await import("../src/lib/meters");
+  assert.deepEqual(splitMeters([{ label: "Total", pages: 1000 }, { label: "Counter 2", pages: 40 }]), {
+    black: null,
+    color: null,
+    total: 1000,
+  });
+  assert.deepEqual(splitMeters([{ label: "Total", pages: 1000 }, { label: "Black", pages: 800 }]), {
+    black: 800,
+    color: 200,
+    total: 1000,
+  });
+  assert.equal(pagesUsed(100, 140), 40);
+  assert.equal(pagesUsed(140, 100), null);
+  assert.equal(billingDate(2026, 12, 1), "2026-12-01");
+  const shot = snapshotFrom(
+    { black: null, color: null, total: 500, last_seen_at: "2026-11-02T00:00:00Z" },
+    [{ read_at: "2026-12-01T08:00:00Z", total_pages: 480, meters: [{ label: "Total", pages: 480 }] }],
+    "2026-12-01",
+    "2026-12-11",
+  );
+  assert.equal(shot?.estimated, false);
+  assert.equal(shot?.counts.total, 480);
+  const missed = snapshotFrom(
+    { black: null, color: null, total: 500, last_seen_at: "2026-11-02T00:00:00Z" },
+    [{ read_at: "2026-11-20T15:00:00Z", total_pages: 470, meters: [{ label: "Total", pages: 470 }] }],
+    "2026-12-01",
+    "2026-12-11",
+  );
+  assert.equal(missed?.estimated, true);
+  assert.equal(missed?.counts.total, 470);
+});
+
+test("toner under the shipping window is listed once, and a jump means it was installed", async () => {
+  const { tonerNeeds, shipmentStillCovers, daysFromText } = await import("../src/lib/ship-list");
+  assert.equal(daysFromText("About 6–11 working days"), 6);
+  const needs = tonerNeeds(
+    { black_toner: 12 },
+    [{ text: "Black toner is at 12%. About 6–11 working days.", act: true, supply: "black_toner", days: 6 }],
+    [{ label: "black toner", days: "about 6 days" }],
+    14,
+  );
+  assert.equal(needs.length, 1);
+  assert.equal(needs[0]?.supplyKey, "black_toner");
+  assert.equal(tonerNeeds({ black_toner: 80 }, [{ text: "Black toner is at 80%. About 40–60 working days.", days: 40, supply: "black_toner" }], [], 14).length, 0);
+  assert.equal(shipmentStillCovers(8, 12), true);
+  assert.equal(shipmentStillCovers(8, 70), false);
+});
+
+test("each client is billed from its own terms", async () => {
+  const {
+    chargeFor,
+    formatRate,
+    invoiceText,
+    money,
+    pageTotals,
+    parseTerms,
+    termsFromForm,
+    billStanding,
+  } = await import("../src/lib/billing-terms");
+  assert.equal(parseTerms({}).plan, "none");
+  assert.equal(formatRate(80), "$0.008");
+  assert.equal(formatRate(125), "$0.0125");
+  assert.equal(money(1250), "$12.50");
+
+  const perPage = parseTerms({ plan: "per_page", blackRate: 125, colorRate: 800, minimumCents: 0, payMethod: "check" });
+  const usage = pageTotals([
+    { blackUsed: 1000, colorUsed: 80, waiting: false, estimated: false },
+    { blackUsed: 0, colorUsed: 20, waiting: false, estimated: false },
+  ]);
+  const priced = chargeFor(perPage, usage);
+  assert.equal(priced.ready, true);
+  assert.equal(priced.cents, 1250 + 800);
+
+  const overage = chargeFor(
+    parseTerms({ plan: "base_overage", baseCents: 5000, includedBlack: 1000, includedColor: 0, blackRate: 100, colorRate: 0 }),
+    pageTotals([{ blackUsed: 1500, colorUsed: 0, waiting: false, estimated: false }]),
+  );
+  assert.equal(overage.cents, 5500);
+  const withMinimum = chargeFor(
+    parseTerms({ plan: "base_overage", baseCents: 5000, includedBlack: 1000, blackRate: 100, minimumCents: 6000 }),
+    pageTotals([{ blackUsed: 1500, colorUsed: 0, waiting: false, estimated: false }]),
+  );
+  assert.equal(withMinimum.cents, 6000);
+
+  const missing = chargeFor(perPage, pageTotals([{ blackUsed: null, colorUsed: null, waiting: false, estimated: false }]));
+  assert.equal(missing.ready, false);
+  assert.equal(missing.cents, null);
+  const waiting = chargeFor(perPage, pageTotals([{ blackUsed: 10, colorUsed: 1, waiting: true, estimated: false }]));
+  assert.equal(waiting.ready, false);
+  const flat = chargeFor(parseTerms({ plan: "flat", flatCents: 2500 }), pageTotals([{ blackUsed: null, colorUsed: null, waiting: true, estimated: false }]));
+  assert.equal(flat.cents, 2500);
+  assert.equal(chargeFor(parseTerms({}), pageTotals([])).cents, null);
+
+  const paid = billStanding(perPage, priced, {
+    id: "b1",
+    client_id: "c1",
+    amount_cents: 900,
+    summary: "saved",
+    status: "paid",
+    sent_at: null,
+    sent_to: "billing@example.com",
+    sent_via: "email",
+    paid_on: "2026-12-05",
+    paid_method: "check",
+    paid_reference: "1042",
+    recorded_email: "owner@example.com",
+    receipt_at: null,
+  });
+  assert.equal(paid.cents, 900);
+  assert.equal(paid.label, "Paid $9.00");
+
+  const form = new FormData();
+  form.set("plan", "flat");
+  form.set("flat", "36.50");
+  form.set("pay_method", "check");
+  form.set("bill_to_email", "not-an-email");
+  assert.deepEqual(termsFromForm(form), { error: "email" });
+  form.set("bill_to_email", "billing@example.com");
+  form.set("bill_to_name", "Accounts");
+  const saved = termsFromForm(form);
+  assert.ok(!("error" in saved));
+  if (!("error" in saved)) assert.equal(saved.terms.flatCents, 3650);
+
+  const letter = invoiceText({
+    company: "North Office",
+    client: "City Hall",
+    period: "December 2026",
+    lines: ["Flat monthly $36.50"],
+    cents: 3650,
+    payLabel: "Check",
+    billToName: "Accounts",
+    instructions: "Mail checks to 1 Main Street.",
+    meters: [],
+  });
+  assert.match(letter, /Amount due: \$36\.50/);
+  assert.match(letter, /How to pay: Check/);
+  assert.match(letter, /1 Main Street/);
+
+  const withServices = parseTerms({
+    plan: "flat",
+    flatCents: 1000,
+    services: [
+      { id: "toner", name: "Automatic toner delivery", cents: 2500, cadence: "monthly" },
+      { id: "setup", name: "Copier setup and sharing", cents: 15000, cadence: "once", periodYear: 2026, periodMonth: 12 },
+    ],
+  });
+  const december = chargeFor(withServices, pageTotals([]), { year: 2026, month: 12 });
+  assert.equal(december.cents, 1000 + 2500 + 15000);
+  assert.match(december.lines.join("\n"), /Copier setup and sharing \(this period\)/);
+  const november = chargeFor(withServices, pageTotals([]), { year: 2026, month: 11 });
+  assert.equal(november.cents, 1000 + 2500);
+  const serviceOnly = chargeFor(
+    parseTerms({ services: [{ name: "Service call", cents: 7500, cadence: "once", periodYear: 2026, periodMonth: 3 }] }),
+    pageTotals([]),
+    { year: 2026, month: 3 },
+  );
+  assert.equal(serviceOnly.ready, true);
+  assert.equal(serviceOnly.cents, 7500);
+  const blocked = chargeFor(
+    parseTerms({ plan: "per_page", blackRate: 100, services: [{ name: "Service call", cents: 7500, cadence: "monthly" }] }),
+    pageTotals([{ blackUsed: null, colorUsed: null, waiting: false, estimated: false }]),
+    { year: 2026, month: 3 },
+  );
+  assert.equal(blocked.ready, false);
+  assert.equal(blocked.cents, null);
+  assert.match(blocked.lines.join("\n"), /Service call/);
+
+  const serviceForm = new FormData();
+  serviceForm.set("plan", "none");
+  serviceForm.set("pay_method", "check");
+  serviceForm.set("year", "2026");
+  serviceForm.set("month", "12");
+  serviceForm.append("service_name", "Move or add a copier");
+  serviceForm.append("service_amount", "85.00");
+  serviceForm.append("service_cadence", "once");
+  serviceForm.append("service_catalog", "move");
+  serviceForm.append("service_id", "move-1");
+  const serviceTerms = termsFromForm(serviceForm);
+  assert.ok(!("error" in serviceTerms));
+  if (!("error" in serviceTerms)) {
+    assert.equal(serviceTerms.terms.services[0]?.cents, 8500);
+    assert.equal(serviceTerms.terms.services[0]?.periodMonth, 12);
+  }
+});
+
+test("usage, opportunities and copier filters stay tied to the readings", async () => {
+  const { monthlyUsage, monthKey } = await import("../src/lib/usage");
+  const { opportunityReasons } = await import("../src/lib/opportunities");
+  const { copierMatches, searchTerm } = await import("../src/lib/copier-filters");
+  const usage = monthlyUsage([
+    { readAt: "2026-11-15T15:00:00Z", total: 1000, black: 800, color: 200 },
+    { readAt: "2026-12-15T15:00:00Z", total: 1400, black: 1000, color: null },
+  ]);
+  assert.equal(monthKey("2026-12-15T15:00:00Z"), "2026-12");
+  assert.equal(usage.find((item) => item.month === "2026-11")?.total, null);
+  assert.equal(usage.find((item) => item.month === "2026-12")?.total, 400);
+  assert.equal(usage.find((item) => item.month === "2026-12")?.black, 200);
+  assert.equal(usage.find((item) => item.month === "2026-12")?.color, null);
+
+  const soon = opportunityReasons({ leaseEnd: "2027-02-01", lifeAct: false, lifeText: "", sizeAct: false, sizeText: "" }, "2026-12-01");
+  assert.equal(soon[0]?.kind, "lease");
+  assert.equal(opportunityReasons({ leaseEnd: "2027-06-01", lifeAct: false, lifeText: "", sizeAct: false, sizeText: "" }, "2026-12-01").length, 0);
+  const life = opportunityReasons({ leaseEnd: "", lifeAct: true, lifeText: "82% of its rated life.", sizeAct: true, sizeText: "This office is overworking it." }, "2026-12-01");
+  assert.deepEqual(life.map((item) => item.kind), ["life", "volume"]);
+
+  const copier = { brand: "Canon", status: "ready", supplies: { black_toner: 4 }, last_seen_at: "2026-12-11T14:00:00Z" };
+  assert.equal(copierMatches(copier, { brand: "Canon", status: "", toner: true, offline: false }, Date.parse("2026-12-11T14:10:00Z")), true);
+  assert.equal(copierMatches(copier, { brand: "HP", status: "", toner: false, offline: false }, Date.parse("2026-12-11T14:10:00Z")), false);
+  assert.equal(searchTerm("10.0.0.16"), "10.0.0.16");
+  assert.equal(searchTerm("a,b%"), "a b");
+});
+
+test("a license key rejects edits, and a price move waits 30 days", async () => {
+  const { generateKeyPairSync, createHmac } = await import("node:crypto");
+  const { signLicense, readLicense, signTrial, readTrial, publicKeyFromPrivate } = await import("../src/lib/license-token");
+  const { switchOn, trialEnd } = await import("../src/lib/plan-change");
+  const { readStripeEvent } = await import("../src/lib/stripe-rest");
+  const { privateKey } = generateKeyPairSync("ed25519");
+  const claims = {
+    v: 1 as const,
+    lic: "lic_8f2k",
+    company: "Smith Dental",
+    plan: "Office",
+    limit: 5,
+    billing: "monthly" as const,
+    until: "2027-01-25",
+    pc: "abc",
+    iat: "2026-12-11",
+  };
+  const token = signLicense(claims, privateKey);
+  const read = readLicense(token, publicKeyFromPrivate(privateKey));
+  assert.equal(read?.company, "Smith Dental");
+  assert.equal(readLicense(`${token}x`, publicKeyFromPrivate(privateKey)), null);
+  const parts = token.split(".");
+  const edited = `${parts[0]}.${parts[1].slice(0, -1)}${parts[1].endsWith("A") ? "B" : "A"}.${parts[2]}`;
+  assert.equal(readLicense(edited, publicKeyFromPrivate(privateKey)), null);
+  const trial = signTrial({ v: 1, pc: "abc", start: "2026-12-11", end: "2027-01-09" }, privateKey);
+  assert.equal(readTrial(trial, publicKeyFromPrivate(privateKey))?.end, "2027-01-09");
+  assert.equal(readTrial(`${trial}x`, publicKeyFromPrivate(privateKey)), null);
+  const soon = switchOn(new Date("2026-01-10T00:00:00Z"), new Date("2026-01-01T00:00:00Z"), "monthly");
+  assert.equal(soon.toISOString().slice(0, 10), "2026-02-10");
+  const later = switchOn(new Date("2026-03-15T00:00:00Z"), new Date("2026-01-01T00:00:00Z"), "monthly");
+  assert.equal(later.toISOString().slice(0, 10), "2026-03-15");
+  assert.equal(trialEnd("2026-12-11", 30), "2027-01-09");
+  const payload = JSON.stringify({ id: "evt_1", type: "invoice.paid" });
+  const stamp = Math.floor(Date.now() / 1000);
+  const sig = createHmac("sha256", "whsec_test").update(`${stamp}.${payload}`).digest("hex");
+  assert.equal(readStripeEvent(payload, `t=${stamp},v1=${sig}`, "whsec_test")?.id, "evt_1");
+  assert.equal(readStripeEvent(payload, `t=${stamp},v1=nope`, "whsec_test"), null);
+});
+
+test("an office sending domain is cleaned before Resend sees it", async () => {
+  const { cleanDomain } = await import("../src/lib/resend");
+  assert.equal(cleanDomain(" @SmithDental.com. "), "smithdental.com");
+  assert.equal(cleanDomain("not a domain"), "");
+  assert.equal(cleanDomain("relay.trakori.com"), "relay.trakori.com");
+});
+
+test("closed-relay mail keeps the Resend id and can report the delivery event", () => {
+  const send = readFileSync(new URL("../src/lib/scan-send.ts", import.meta.url), "utf8");
+  const route = readFileSync(new URL("../src/app/api/host/scan-mail/route.ts", import.meta.url), "utf8");
+  const resend = readFileSync(new URL("../src/lib/resend.ts", import.meta.url), "utf8");
+  assert.match(send, /resend_id: emailId/);
+  assert.match(send, /readScanMailEvents/);
+  assert.match(send, /getResendEmail/);
+  assert.match(route, /action === "status"/);
+  assert.match(resend, /\/emails\/\$\{encodeURIComponent\(id\)\}/);
+});
+
+test("a driver brand matches with different spacing and case", () => {
+  assert.equal(sameBrand("Konica Minolta", "  konica   minolta "), true);
+  assert.equal(sameBrand("HP", "Sharp"), false);
+  assert.equal(knownBrand("ricoh"), "Ricoh");
+  assert.equal(knownBrand("Other"), "");
+});
+
+test("integration health keys a Savin with Ricoh and colors a failed read as drift", async () => {
+  const { familyOf, cellTone, driftFingerprint } = await import("../src/lib/integration-health");
+  assert.equal(familyOf("Savin", "MP 5055"), "ricoh");
+  assert.equal(familyOf("HP", "E87740"), "hp");
+  assert.equal(cellTone([
+    { capability: "address_read", result: "pass", detail: "", ran_at: "" },
+    { capability: "smtp_read", result: "pass", detail: "", ran_at: "" },
+  ]), "good");
+  assert.equal(cellTone([
+    { capability: "address_read", result: "fail", detail: "", ran_at: "" },
+    { capability: "smtp_read", result: "pass", detail: "", ran_at: "" },
+  ]), "drift");
+  assert.equal(cellTone([
+    { capability: "address_read", result: "skip", detail: "", ran_at: "" },
+  ]), "partial");
+  assert.equal(driftFingerprint("dealer", "ricoh", "1.14", "address_read"), "drift:dealer:ricoh:1.14:address_read");
+});
+
+test("a check-in may include separate black and color counts", () => {
+  const parsed = checkInSchema.safeParse({
+    copiers: [{ local_id: "c1", total_pages: 1000, black_pages: 800, color_pages: 200 }],
+  });
+  assert.equal(parsed.success, true);
+  if (parsed.success) {
+    assert.equal(parsed.data.copiers[0]?.black_pages, 800);
+    assert.equal(parsed.data.copiers[0]?.color_pages, 200);
+  }
 });

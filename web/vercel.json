@@ -1,0 +1,7 @@
+{
+  "crons": [
+    { "path": "/api/cron/offline", "schedule": "*/15 * * * *" },
+    { "path": "/api/cron/summary", "schedule": "0 13 * * *" },
+    { "path": "/api/cron/billing", "schedule": "45 23 * * *" }
+  ]
+}

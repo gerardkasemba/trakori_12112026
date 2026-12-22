@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { requireDealer } from "@/lib/dealer";
+import { canDeleteClients, canEditClients } from "@/lib/roles";
 import { createClient } from "@/lib/supabase/server";
 import type { Client } from "@/lib/types";
 import { deleteClientAction, updateClientAction } from "../../../actions";
@@ -19,7 +20,8 @@ export default async function EditClientPage({
   const { id } = await params;
   const query = await searchParams;
   const deleteState = query.delete;
-  const { dealer } = await requireDealer();
+  const { dealer, role } = await requireDealer();
+  if (!canEditClients(role)) redirect(`/dashboard/clients/${id}`);
   const supabase = await createClient();
   const { data } = await supabase.from("clients").select("*").eq("id", id).maybeSingle();
   const client = data as Client | null;
@@ -41,7 +43,7 @@ export default async function EditClientPage({
       {dealer.status === "active" ? (
         <>
           <ClientForm action={updateClientAction.bind(null, client.id)} client={client} submitLabel="Save changes" />
-          <section className="card border-bad/30 p-6" aria-labelledby="delete-title">
+          {canDeleteClients(role) ? <section className="card border-bad/30 p-6" aria-labelledby="delete-title">
             <h2 id="delete-title" className="text-lg font-semibold text-bad">
               Delete client
             </h2>
@@ -62,7 +64,7 @@ export default async function EditClientPage({
                 Delete client
               </button>
             </form>
-          </section>
+          </section> : null}
         </>
       ) : (
         <div className="card p-8 text-muted">Editing opens once your dealer account is approved.</div>

@@ -15,4 +15,5 @@ export async function setDealerStatus(dealerId: string, status: string, _form: F
     .eq("id", dealerId);
   if (error) console.error("dealer status change failed", error);
   revalidatePath("/admin");
+  revalidatePath("/admin/dealers");
 }

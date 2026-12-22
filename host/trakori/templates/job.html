@@ -13,19 +13,19 @@
 {% if load_error %}<p class="flash bad">{{ load_error }}</p>{% endif %}
 {% if proposal %}
 <section class="panel">
-  <h2>What will change</h2>
+  <h2>Applied</h2>
   {% if proposal.summary %}<p>{{ proposal.summary }}</p>{% endif %}
-  {% if proposal.selected %}
+  {% if proposal.done %}
   <ul class="choice-list">
-    {% for item in proposal.selected %}
-    <li><strong>{{ item.feature_label }}</strong> {{ item.option_label }}{% if item.reason %} <span>{{ item.reason }}</span>{% endif %}</li>
+    {% for item in proposal.done %}
+    <li><strong>{{ item.feature_label }}</strong> {{ item.option_label }}</li>
     {% endfor %}
   </ul>
   {% else %}
-  <p>Nothing in that description matched a setting in this driver file.</p>
+  <p>Nothing was changed on this printer.</p>
   {% endif %}
   {% if proposal.warnings %}
-  <h3>Not in this driver file</h3>
+  <h2>Not applied</h2>
   <ul class="warn-list">
     {% for warning in proposal.warnings %}<li>{{ warning }}</li>{% endfor %}
   </ul>
@@ -47,7 +47,7 @@
 </section>
 <section class="panel">
   <h2>Describe the job</h2>
-  <form method="post" action="/printers/{{ printer.id }}/job/suggest" enctype="multipart/form-data">
+  <form method="post" action="/printers/{{ printer.id }}/job/apply" enctype="multipart/form-data" onsubmit='return confirm({{ ("Apply these settings on " ~ source ~ "? This changes that printer for everyone who uses it.")|tojson }})'>
     <input type="hidden" name="source" value="{{ source }}">
     <label>What should the finished pages look like?
       <textarea name="prompt" rows="4" placeholder="11×17 saddle-stitched bulletin, folded to letter size">{{ prompt }}</textarea>
@@ -55,8 +55,8 @@
     <label>Picture of an old driver window, optional
       <input name="picture" type="file" accept="image/png,image/jpeg">
     </label>
-    <p class="note">The description, and the picture if you attach one, go to the <a href="/settings/ai">AI connection</a>. The key stays on this computer.</p>
-    <button class="btn" type="submit"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v=52#search"/></svg>Suggest settings</button>
+    <p class="note">Apply writes the matching settings onto the printer above. TraKoRi lists what it changed and what this driver cannot do. The description, and the picture if you attach one, go to the <a href="/settings/ai">AI connection</a>. The key stays on this computer.</p>
+    <button class="btn" type="submit"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v=52#check"/></svg>Apply</button>
   </form>
 </section>
 {% if choices.primary or choices.more %}
@@ -104,6 +104,7 @@
     <label>New printer name
       <input name="queue_name" value="{{ queue_name }}" placeholder="Sunday bulletin" required>
     </label>
+    <p class="note">This name is only for a new printer. Apply and Save these settings do not use it.</p>
     <div class="job-actions">
       <button class="btn quiet" type="submit"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v=52#copy"/></svg>Save as a new printer</button>
     </div>

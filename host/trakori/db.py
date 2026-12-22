@@ -158,6 +158,12 @@ CREATE TABLE IF NOT EXISTS model_specs (
     parts_json TEXT NOT NULL DEFAULT '{}',
     PRIMARY KEY (brand, model)
 );
+CREATE TABLE IF NOT EXISTS scan_outside (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    copier_ip TEXT NOT NULL,
+    recipient TEXT NOT NULL,
+    day TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS scan_mail (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     raw_path TEXT NOT NULL,
@@ -177,6 +183,7 @@ CREATE TABLE IF NOT EXISTS scan_mail (
 SECRET_KEYS = frozenset({
     "smtp_password",
     "copier_smtp_password",
+    "copier_admin_password",
     "scan_account_password",
     "scan_smtp_password",
     "host_lock_secret",
@@ -234,6 +241,9 @@ class DB:
             ("monitor", "TEXT NOT NULL DEFAULT ''"),
             ("in_service", "TEXT NOT NULL DEFAULT ''"),
             ("lease_end", "TEXT NOT NULL DEFAULT ''"),
+            ("driver_file", "TEXT NOT NULL DEFAULT ''"),
+            ("one_touch", "INTEGER NOT NULL DEFAULT 0"),
+            ("one_touch_start_key", "TEXT NOT NULL DEFAULT ''"),
         ):
             if name not in columns:
                 self._conn.execute(f"ALTER TABLE printers ADD COLUMN {name} {kind}")
@@ -258,9 +268,17 @@ class DB:
             ("smb_path", "TEXT NOT NULL DEFAULT ''"),
             ("smb_username", "TEXT NOT NULL DEFAULT ''"),
             ("smb_password", "TEXT NOT NULL DEFAULT ''"),
+            ("one_touch", "INTEGER NOT NULL DEFAULT 0"),
         ):
             if name not in book:
                 self._conn.execute(f"ALTER TABLE address_book ADD COLUMN {name} {kind}")
+        mail = {row[1] for row in self._conn.execute("PRAGMA table_info(scan_mail)")}
+        for name, kind in (
+            ("cloud_id", "TEXT NOT NULL DEFAULT ''"),
+            ("mail_event", "TEXT NOT NULL DEFAULT ''"),
+        ):
+            if name not in mail:
+                self._conn.execute(f"ALTER TABLE scan_mail ADD COLUMN {name} {kind}")
         self._seal_secrets()
 
     def _seal_secrets(self) -> None:
@@ -490,6 +508,11 @@ class DB:
             self.save_monitor(pid, row["monitor"])
         return pid
 
+    def set_driver_file(self, pid: str, folder: str) -> None:
+        """Remember a driver uploaded for this copier. Empty uses the TraKoRi driver."""
+        now = time.strftime("%Y-%m-%d %H:%M:%S")
+        self.x("UPDATE printers SET driver_file=?, updated_at=? WHERE id=?", (folder, now, pid))
+
     def rename_identity(self, pid: str, brand: str, model: str, driver_name: str) -> None:
         """Correct a copier that was saved under the wrong brand. The share name stays."""
         now = time.strftime("%Y-%m-%d %H:%M:%S")
@@ -518,6 +541,15 @@ class DB:
             "INSERT INTO removed_copiers(serial_number,mac_address,label,removed_at) VALUES(?,?,?,?)",
             (serial, mac, label, now),
         )
+
+    def forget_removed_match(self, serial: str, mac: str) -> None:
+        """A scan found this copier again, so it is no longer hidden."""
+        serial = strong_serial(serial)
+        mac = strong_mac(mac)
+        if serial:
+            self.x("DELETE FROM removed_copiers WHERE serial_number=?", (serial,))
+        if mac:
+            self.x("DELETE FROM removed_copiers WHERE mac_address=?", (mac,))
 
     def forget_removed(self, row_id: int) -> dict[str, Any] | None:
         row = self.one("SELECT * FROM removed_copiers WHERE id=?", (row_id,))
@@ -638,26 +670,30 @@ class DB:
 
     def add_contact(self, full_name: str, email: str, folder: str, pin_code: str | None,
                     destination: str = "email", smb_host: str = "", smb_path: str = "",
-                    smb_username: str = "", smb_password: str = "") -> int:
+                    smb_username: str = "", smb_password: str = "", one_touch: int = 0) -> int:
         from .secretsbox import seal_text
         now = time.strftime("%Y-%m-%d %H:%M:%S")
         return self.x(
             "INSERT INTO address_book(full_name,email,smb_folder_name,pin_code,destination,"
-            "smb_host,smb_path,smb_username,smb_password,created_at,updated_at) "
-            "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            "smb_host,smb_path,smb_username,smb_password,one_touch,created_at,updated_at) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
             (full_name.strip(), email.strip(), folder, pin_code or None, destination or "email",
-             smb_host, smb_path, smb_username, seal_text(smb_password), now, now),
+             smb_host, smb_path, smb_username, seal_text(smb_password), 1 if one_touch else 0, now, now),
         )
 
     def update_contact(self, contact_id: int, full_name: str, email: str, pin_code: str | None, *,
                        destination: str, smb_host: str, smb_path: str, smb_username: str,
-                       smb_password: str) -> None:
+                       smb_password: str, one_touch: int | None = None) -> None:
         from .secretsbox import seal_text
+        if one_touch is None:
+            current = self.contact(contact_id) or {}
+            one_touch = 1 if current.get("one_touch") else 0
         self.x(
             "UPDATE address_book SET full_name=?, email=?, pin_code=?, destination=?, smb_host=?, "
-            "smb_path=?, smb_username=?, smb_password=?, updated_at=? WHERE id=?",
+            "smb_path=?, smb_username=?, smb_password=?, one_touch=?, updated_at=? WHERE id=?",
             (full_name.strip(), email.strip(), pin_code or None, destination, smb_host, smb_path,
-             smb_username, seal_text(smb_password), time.strftime("%Y-%m-%d %H:%M:%S"), contact_id),
+             smb_username, seal_text(smb_password), 1 if one_touch else 0,
+             time.strftime("%Y-%m-%d %H:%M:%S"), contact_id),
         )
 
     def delete_contact(self, contact_id: int) -> None:
@@ -693,25 +729,73 @@ class DB:
             "SELECT names, attempts, error_message FROM scan_mail WHERE status='FAILED' ORDER BY id DESC LIMIT 20"
         )
 
+    def retry_failed_scan_mail(self) -> int:
+        rows = self.q("SELECT id, log_id FROM scan_mail WHERE status='FAILED'")
+        if not rows:
+            return 0
+        ids = [int(row["id"]) for row in rows]
+        marks = ",".join("?" for _ in ids)
+        self.x(f"UPDATE scan_mail SET status='QUEUED', next_try=0, error_message=NULL WHERE id IN ({marks})", tuple(ids))
+        logs = [int(row["log_id"]) for row in rows if row.get("log_id")]
+        if logs:
+            marks = ",".join("?" for _ in logs)
+            self.x(
+                f"UPDATE scan_logs SET status='QUEUED', error_message=NULL WHERE id IN ({marks})",
+                tuple(logs),
+            )
+        return len(rows)
+
     def scan_logs(self, limit: int = 40) -> list[dict[str, Any]]:
         return self.q("SELECT * FROM scan_logs ORDER BY id DESC LIMIT ?", (limit,))
+
+    def scan_logged(self, file_path: str) -> bool:
+        wanted = str(file_path or "").replace("/", "\\").lower()
+        if not wanted:
+            return False
+        for row in self.q("SELECT file_path FROM scan_logs"):
+            if str(row.get("file_path") or "").replace("/", "\\").lower() == wanted:
+                return True
+        return False
+
+    def scan_mail_rows(self, limit: int = 400) -> list[dict[str, Any]]:
+        return self.q("SELECT * FROM scan_mail ORDER BY id DESC LIMIT ?", (limit,))
+
+    def remember_scan_mail_cloud(self, mail_id: int, cloud_id: str, mail_event: str = "") -> None:
+        self.x(
+            "UPDATE scan_mail SET cloud_id=?, mail_event=? WHERE id=?",
+            (cloud_id, mail_event, mail_id),
+        )
+
+    def remember_scan_mail_event(self, mail_id: int, mail_event: str, cloud_id: str = "") -> None:
+        if cloud_id:
+            self.x(
+                "UPDATE scan_mail SET mail_event=?, cloud_id=? WHERE id=?",
+                (mail_event, cloud_id, mail_id),
+            )
+            return
+        self.x("UPDATE scan_mail SET mail_event=? WHERE id=?", (mail_event, mail_id))
 
     def save_monitor(self, pid: str, view: dict[str, Any]) -> None:
         self.x("UPDATE printers SET monitor=? WHERE id=?", (json.dumps(view, separators=(",", ":")), pid))
 
     def scan_logs_for(self, printer_id: str) -> list[dict[str, Any]]:
         return self.q(
-            "SELECT status, created_at FROM scan_logs WHERE printer_id=? ORDER BY id DESC LIMIT 200",
+            "SELECT recipient_name, delivery_method, status, created_at FROM scan_logs "
+            "WHERE printer_id=? OR printer_id='' ORDER BY id DESC LIMIT 200",
             (printer_id,),
         )
 
     def scan_mail_for(self, printer_id: str) -> list[dict[str, Any]]:
         return self.q(
             "SELECT scan_mail.status, scan_mail.created_at FROM scan_mail "
-            "JOIN scan_logs ON scan_logs.id = scan_mail.log_id WHERE scan_logs.printer_id=? "
+            "JOIN scan_logs ON scan_logs.id = scan_mail.log_id "
+            "WHERE scan_logs.printer_id=? OR scan_logs.printer_id='' "
             "ORDER BY scan_mail.id DESC LIMIT 200",
             (printer_id,),
         )
+
+    def set_features(self, pid: str, features: dict[str, Any]) -> None:
+        self.x("UPDATE printers SET features=? WHERE id=?", (json.dumps(features), pid))
 
     def toner_samples(self, printer_id: str) -> list[dict[str, Any]]:
         rows = self.q(
@@ -802,6 +886,14 @@ class DB:
     def set_address_warning(self, pid: str, warning: str) -> None:
         self.x("UPDATE printers SET address_warning=? WHERE id=?", (warning, pid))
 
+    def set_one_touch(self, pid: str, enabled: bool) -> None:
+        """Kept for older saves. The address book chooses One Touch when it sends."""
+        self.x("UPDATE printers SET one_touch=? WHERE id=?", (1 if enabled else 0, pid))
+
+    def set_one_touch_start(self, pid: str, key: str) -> None:
+        """The first empty One Touch key this copier should fill from."""
+        self.x("UPDATE printers SET one_touch_start_key=? WHERE id=?", (str(key or "").strip(), pid))
+
     def remember_scan(self, pid: str, community: str = "", device_uuid: str = "") -> None:
         """Keep the SNMP password and UUID a later scan learned, without touching the address."""
         if str(community or "").strip():
@@ -860,24 +952,56 @@ class DB:
                 row = same[0]
         if row is None and adopt_address:
             same = self.computers_named(clean)
-            if len(same) == 1:
-                row = same[0]
+            if same:
+                row = max(same, key=lambda item: (str(item.get("last_seen") or ""), int(item["id"])))
         if row:
             self.x(
                 "UPDATE computers SET name=?, ip_address=?, "
                 "mac_address=CASE WHEN ?<>'' THEN ? ELSE mac_address END, last_seen=? WHERE id=?",
                 (clean, address or row["ip_address"], mac, mac, now, row["id"]),
             )
-            if address:
-                self.x("UPDATE computers SET ip_address='' WHERE ip_address=? AND id<>?", (address, row["id"]))
-            return int(row["id"])
-        new_id = self.x(
-            "INSERT INTO computers(name,ip_address,mac_address,last_seen) VALUES(?,?,?,?)",
-            (clean, address, mac, now),
-        )
+            kept = int(row["id"])
+        else:
+            kept = self.x(
+                "INSERT INTO computers(name,ip_address,mac_address,last_seen) VALUES(?,?,?,?)",
+                (clean, address, mac, now),
+            )
         if address:
-            self.x("UPDATE computers SET ip_address='' WHERE ip_address=? AND id<>?", (address, new_id))
-        return new_id
+            self.x("UPDATE computers SET ip_address='' WHERE ip_address=? AND id<>?", (address, kept))
+        if adopt_address and kept:
+            self._fold_same_computer(kept, clean)
+        return kept
+
+    def _fold_same_computer(self, keep_id: int, name: str) -> None:
+        """This office PC keeps one user list when its address changes."""
+        for other in self.computers_named(name):
+            other_id = int(other["id"])
+            if other_id == keep_id:
+                continue
+            kept_row = self.computer(keep_id)
+            if kept_row and not kept_row.get("mac_address") and other.get("mac_address"):
+                self.x("UPDATE computers SET mac_address=? WHERE id=?", (other["mac_address"], keep_id))
+            for account in self.accounts_for(other_id):
+                kept_account = self.account_on(keep_id, str(account["name"]))
+                if kept_account:
+                    self.x(
+                        "INSERT OR IGNORE INTO group_members(group_id, computer_id) "
+                        "SELECT group_id, ? FROM group_members WHERE computer_id=?",
+                        (int(kept_account["id"]), int(account["id"])),
+                    )
+                    self.delete_account(int(account["id"]))
+                else:
+                    self.x(
+                        "UPDATE accounts SET computer_id=? WHERE id=?",
+                        (keep_id, int(account["id"])),
+                    )
+            self.x(
+                "INSERT OR IGNORE INTO driver_access(share_name, kind, target_id) "
+                "SELECT share_name, kind, ? FROM driver_access WHERE kind='computer' AND target_id=?",
+                (keep_id, other_id),
+            )
+            self.x("DELETE FROM driver_access WHERE kind='computer' AND target_id=?", (other_id,))
+            self.x("DELETE FROM computers WHERE id=?", (other_id,))
 
     def mark_accounts_seen(self, computer_id: int) -> None:
         if computer_id:

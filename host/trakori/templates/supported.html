@@ -1,0 +1,9 @@
+<div class="support-note">
+  <p class="support-line">Fully supported machines</p>
+  <ul class="support-brands">
+    {% for brand in supported_brands %}
+    <li>{{ brand }}</li>
+    {% endfor %}
+  </ul>
+  <p class="note">{{ supported_note }}</p>
+</div>

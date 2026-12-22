@@ -298,25 +298,230 @@ def _account_reader(server: str) -> list[str]:
     return [_console_python(), "-m", "trakori", "--list-accounts", target]
 
 
+def _service_account() -> bool:
+    """True when this process is the Windows service, not the person at the keyboard."""
+    if not is_windows():
+        return False
+    adv = ctypes.WinDLL("advapi32", use_last_error=True)
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    adv.OpenProcessToken.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)]
+    adv.OpenProcessToken.restype = wintypes.BOOL
+    adv.GetTokenInformation.argtypes = [
+        wintypes.HANDLE, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD),
+    ]
+    adv.GetTokenInformation.restype = wintypes.BOOL
+    adv.IsWellKnownSid.argtypes = [ctypes.c_void_p, ctypes.c_int]
+    adv.IsWellKnownSid.restype = wintypes.BOOL
+    kernel.GetCurrentProcess.restype = wintypes.HANDLE
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    token = wintypes.HANDLE()
+    if not adv.OpenProcessToken(kernel.GetCurrentProcess(), 0x0008, ctypes.byref(token)):
+        return False
+    try:
+        needed = wintypes.DWORD()
+        adv.GetTokenInformation(token, 1, None, 0, ctypes.byref(needed))
+        if not needed.value:
+            return False
+        buf = ctypes.create_string_buffer(needed.value)
+        if not adv.GetTokenInformation(token, 1, buf, needed, ctypes.byref(needed)):
+            return False
+        sid = ctypes.cast(buf, ctypes.POINTER(ctypes.c_void_p))[0]
+        return bool(adv.IsWellKnownSid(sid, 22))
+    finally:
+        kernel.CloseHandle(token)
+
+
+def _active_session() -> int | None:
+    """The Windows sign-in at this PC. Session 0 is the service and is skipped."""
+    wts = ctypes.WinDLL("wtsapi32", use_last_error=True)
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+
+    class Info(ctypes.Structure):
+        _fields_ = [
+            ("SessionId", wintypes.DWORD),
+            ("pWinStationName", wintypes.LPWSTR),
+            ("State", wintypes.DWORD),
+        ]
+
+    wts.WTSEnumerateSessionsW.argtypes = [
+        wintypes.HANDLE, wintypes.DWORD, wintypes.DWORD,
+        ctypes.POINTER(ctypes.c_void_p), ctypes.POINTER(wintypes.DWORD),
+    ]
+    wts.WTSEnumerateSessionsW.restype = wintypes.BOOL
+    wts.WTSFreeMemory.argtypes = [ctypes.c_void_p]
+    kernel.WTSGetActiveConsoleSessionId.restype = wintypes.DWORD
+    listed = ctypes.c_void_p()
+    count = wintypes.DWORD()
+    if not wts.WTSEnumerateSessionsW(None, 0, 1, ctypes.byref(listed), ctypes.byref(count)):
+        return None
+    try:
+        rows = ctypes.cast(listed, ctypes.POINTER(Info))
+        active = [int(rows[index].SessionId) for index in range(int(count.value)) if rows[index].State == 0 and rows[index].SessionId]
+    finally:
+        wts.WTSFreeMemory(listed)
+    if not active:
+        return None
+    console = int(kernel.WTSGetActiveConsoleSessionId())
+    return console if console in active else active[0]
+
+
+def _run_as_signed_in(args: list[str], timeout: int, stdin: bytes | None = None) -> subprocess.CompletedProcess[str] | None:
+    """Run one account list as the person signed in here. None means that could not be started."""
+    if not _service_account():
+        return None
+    session = _active_session()
+    if session is None:
+        return None
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    adv = ctypes.WinDLL("advapi32", use_last_error=True)
+    wts = ctypes.WinDLL("wtsapi32", use_last_error=True)
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel.CloseHandle.restype = wintypes.BOOL
+    wts.WTSQueryUserToken.argtypes = [wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)]
+    wts.WTSQueryUserToken.restype = wintypes.BOOL
+    token = wintypes.HANDLE()
+    if not wts.WTSQueryUserToken(session, ctypes.byref(token)) or not token:
+        return None
+    try:
+        return _process_as_user(kernel, adv, token, args, timeout, stdin)
+    finally:
+        kernel.CloseHandle(token)
+
+
+def _process_as_user(kernel, adv, token, args: list[str], timeout: int, stdin: bytes | None = None) -> subprocess.CompletedProcess[str] | None:  # noqa: ANN001
+    """Start the account list with the signed-in token and collect what it prints."""
+
+    class Security(ctypes.Structure):
+        _fields_ = [("nLength", wintypes.DWORD), ("lpSecurityDescriptor", ctypes.c_void_p), ("bInheritHandle", wintypes.BOOL)]
+
+    class Startup(ctypes.Structure):
+        _fields_ = [
+            ("cb", wintypes.DWORD), ("lpReserved", wintypes.LPWSTR), ("lpDesktop", wintypes.LPWSTR),
+            ("lpTitle", wintypes.LPWSTR), ("dwX", wintypes.DWORD), ("dwY", wintypes.DWORD),
+            ("dwXSize", wintypes.DWORD), ("dwYSize", wintypes.DWORD), ("dwXCountChars", wintypes.DWORD),
+            ("dwYCountChars", wintypes.DWORD), ("dwFillAttribute", wintypes.DWORD), ("dwFlags", wintypes.DWORD),
+            ("wShowWindow", wintypes.WORD), ("cbReserved2", wintypes.WORD), ("lpReserved2", ctypes.c_void_p),
+            ("hStdInput", wintypes.HANDLE), ("hStdOutput", wintypes.HANDLE), ("hStdError", wintypes.HANDLE),
+        ]
+
+    class ProcessInfo(ctypes.Structure):
+        _fields_ = [
+            ("hProcess", wintypes.HANDLE), ("hThread", wintypes.HANDLE),
+            ("dwProcessId", wintypes.DWORD), ("dwThreadId", wintypes.DWORD),
+        ]
+
+    kernel.CreatePipe.argtypes = [ctypes.POINTER(wintypes.HANDLE), ctypes.POINTER(wintypes.HANDLE), ctypes.POINTER(Security), wintypes.DWORD]
+    kernel.CreatePipe.restype = wintypes.BOOL
+    kernel.SetHandleInformation.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.DWORD]
+    kernel.SetHandleInformation.restype = wintypes.BOOL
+    kernel.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.POINTER(Security), wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+    kernel.CreateFileW.restype = wintypes.HANDLE
+    kernel.ReadFile.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD), ctypes.c_void_p]
+    kernel.ReadFile.restype = wintypes.BOOL
+    kernel.WriteFile.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD), ctypes.c_void_p]
+    kernel.WriteFile.restype = wintypes.BOOL
+    kernel.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    kernel.WaitForSingleObject.restype = wintypes.DWORD
+    kernel.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
+    kernel.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+    kernel.GetExitCodeProcess.restype = wintypes.BOOL
+    adv.CreateProcessAsUserW.argtypes = [
+        wintypes.HANDLE, wintypes.LPCWSTR, wintypes.LPWSTR, ctypes.c_void_p, ctypes.c_void_p,
+        wintypes.BOOL, wintypes.DWORD, ctypes.c_void_p, wintypes.LPCWSTR,
+        ctypes.POINTER(Startup), ctypes.POINTER(ProcessInfo),
+    ]
+    adv.CreateProcessAsUserW.restype = wintypes.BOOL
+    inherit = Security(ctypes.sizeof(Security), None, True)
+    read = wintypes.HANDLE()
+    write = wintypes.HANDLE()
+    if not kernel.CreatePipe(ctypes.byref(read), ctypes.byref(write), ctypes.byref(inherit), 65536):
+        return None
+    kernel.SetHandleInformation(read, 1, 0)
+    nul = kernel.CreateFileW("NUL", 0x80000000, 3, ctypes.byref(inherit), 3, 0, None)
+    if not nul or int(nul) == -1:
+        kernel.CloseHandle(read)
+        kernel.CloseHandle(write)
+        return None
+    info = Startup()
+    info.cb = ctypes.sizeof(Startup)
+    info.lpDesktop = "winsta0\\default"
+    info.dwFlags = 0x00000101
+    info.wShowWindow = 0
+    in_read = wintypes.HANDLE()
+    in_write = wintypes.HANDLE()
+    if stdin is None:
+        info.hStdInput = nul
+    elif kernel.CreatePipe(ctypes.byref(in_read), ctypes.byref(in_write), ctypes.byref(inherit), 0):
+        kernel.SetHandleInformation(in_write, 1, 0)
+        info.hStdInput = in_read
+    else:
+        kernel.CloseHandle(read)
+        kernel.CloseHandle(write)
+        kernel.CloseHandle(nul)
+        return None
+    info.hStdOutput = write
+    info.hStdError = nul
+    command = ctypes.create_unicode_buffer(subprocess.list2cmdline(args))
+    started = ProcessInfo()
+    ok = adv.CreateProcessAsUserW(
+        token, args[0], command, None, None, True, 0x08000000, None, None,
+        ctypes.byref(info), ctypes.byref(started),
+    )
+    kernel.CloseHandle(write)
+    kernel.CloseHandle(nul)
+    if not ok:
+        kernel.CloseHandle(read)
+        if stdin is not None:
+            kernel.CloseHandle(in_read)
+            kernel.CloseHandle(in_write)
+        return None
+    if stdin is not None:
+        kernel.CloseHandle(in_read)
+        written = wintypes.DWORD()
+        incoming = ctypes.create_string_buffer(stdin)
+        kernel.WriteFile(in_write, incoming, len(stdin), ctypes.byref(written), None)
+        kernel.CloseHandle(in_write)
+    waited = kernel.WaitForSingleObject(started.hProcess, int(timeout * 1000))
+    if waited != 0:
+        kernel.TerminateProcess(started.hProcess, 1)
+        kernel.WaitForSingleObject(started.hProcess, 1000)
+    code = wintypes.DWORD()
+    kernel.GetExitCodeProcess(started.hProcess, ctypes.byref(code))
+    chunks: list[bytes] = []
+    block = ctypes.create_string_buffer(4096)
+    got = wintypes.DWORD()
+    while kernel.ReadFile(read, block, 4096, ctypes.byref(got), None) and got.value:
+        chunks.append(block.raw[:got.value])
+    kernel.CloseHandle(read)
+    kernel.CloseHandle(started.hThread)
+    kernel.CloseHandle(started.hProcess)
+    text = b"".join(chunks).decode("utf-8", errors="replace")
+    return subprocess.CompletedProcess(args, int(code.value), text, "")
+
+
 def accounts_on(server: str) -> tuple[bool, list[str]]:
     """Accounts created on that computer, without the built-in Windows ones.
 
     A remote PC is asked in a separate process so a PC that does not answer can be
-    stopped. That process only lists accounts. It does not open the host.
+    stopped. The service asks as the Windows account signed in on this PC, because
+    the other computer will not answer the service account. That process only lists
+    accounts. It does not open the host.
     """
     if simulate() or not is_windows():
         return False, []
     if not str(server or "").strip():
         ok, names = _enum_accounts("")
         return ok, [name for name in names if keep_account(name)]
-    try:
-        done = hidden_run(
-            _account_reader(str(server).strip()),
-            capture_output=True, text=True, timeout=4,
-            cwd=str(Path(__file__).resolve().parents[1]),
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return False, []
+    args = _account_reader(str(server).strip())
+    done = _run_as_signed_in(args, 4)
+    if done is None:
+        try:
+            done = hidden_run(
+                args, capture_output=True, text=True, timeout=4,
+                cwd=str(Path(__file__).resolve().parents[1]),
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return False, []
     lines = [line.strip() for line in (done.stdout or "").splitlines() if line.strip()]
     if not lines or lines[0] != "OK":
         return False, []
@@ -337,6 +542,22 @@ def _self_computer() -> tuple[str, str]:
             if isinstance(item.ip, str) and ":" not in item.ip and _usable_self(item.ip):
                 return name, item.ip
     return name, ip
+
+
+def _self_addresses() -> set[str]:
+    """Every address on this PC. A second adapter is still this computer."""
+    found: set[str] = set()
+    try:
+        import ifaddr
+    except ImportError:
+        return found
+    for adapter in ifaddr.get_adapters():
+        if not usable_adapter(adapter.nice_name or adapter.name or ""):
+            continue
+        for item in adapter.ips:
+            if isinstance(item.ip, str) and ":" not in item.ip and _usable_self(item.ip):
+                found.add(item.ip)
+    return found
 
 
 def _usable_self(ip: str) -> bool:
@@ -415,6 +636,7 @@ def scan_network(skip: set[str] | None = None) -> dict[str, Any]:
     found: list[dict[str, Any]] = []
     seen: set[str] = set()
     self_name, self_ip = _self_computer()
+    seen.update(_self_addresses())
     if self_ip:
         seen.add(self_ip)
     read, names = accounts_on("")
@@ -462,6 +684,9 @@ def scan_network(skip: set[str] | None = None) -> dict[str, Any]:
         if not row:
             continue
         if not row.get("accounts_read") or not row.get("accounts"):
+            continue
+        found_name = str(row.get("name") or "").split(".")[0].lower()
+        if self_name and found_name == self_name.split(".")[0].lower():
             continue
         found.append(row)
     silent = len(targets) - len([ip for ip in targets if ip in answered_ips or ip in reachable])

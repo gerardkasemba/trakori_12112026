@@ -67,6 +67,19 @@ class CloudTests(unittest.TestCase):
         })):
             return cloud.pair(self.db, " tk-7q4m-2hxa-9pzc ")
 
+    def test_health_report_does_not_need_a_dealer(self):
+        checks = [{
+            "family": "ricoh", "firmware": "1.14", "capability": "address_read",
+            "result": "pass", "detail": "Address book read, 0 entries.", "device_ref": "a", "ran_at": 1,
+        }]
+        with self.answer(FakeAnswer(200, {"status": "ok"})):
+            self.assertEqual(cloud.report_health(self.db, checks), "ok")
+        url, body, headers = self.sent[0]
+        self.assertTrue(url.endswith("/api/host/health"))
+        self.assertEqual(len(body["pc_hash"]), 64)
+        self.assertNotIn("Authorization", headers)
+        self.assertEqual(body["checks"][0]["family"], "ricoh")
+
     def test_only_https_unless_this_pc(self):
         os.environ["TRAKORI_CLOUD_URL"] = "http://cloud.example.test"
         with self.assertRaises(cloud.CloudError):
@@ -136,7 +149,8 @@ class CloudTests(unittest.TestCase):
         self.assertEqual(
             set(copier),
             {"local_id", "serial_number", "brand", "model", "ip_address", "mac_address", "share_name", "status",
-             "total_pages", "needs_action", "in_service", "lease_end", "supplies", "monitor", "prediction"},
+             "total_pages", "black_pages", "color_pages", "needs_action", "in_service", "lease_end", "supplies",
+             "monitor", "prediction"},
         )
         self.assertEqual(cloud.state(self.db)["copier_limit"], 2)
 

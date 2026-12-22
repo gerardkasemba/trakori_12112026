@@ -57,10 +57,13 @@ def hosts_for_subnets(text: str, max_hosts: int = 1024) -> list[str]:
         try:
             net = ipaddress.IPv4Network(part, strict=False)
         except (ipaddress.AddressValueError, ValueError) as e:
-            raise ValueError(f"{part} is not an IPv4 network. Use something like 192.168.2.0/24.") from e
+            raise ValueError(f"{part} is not an IPv4 network. Use one address, or something like 192.168.2.0/24.") from e
         if net.prefixlen < 22:
             raise ValueError(f"{part} is too large. Use a /22 or smaller (at most 1,024 addresses).")
-        hosts.extend(str(host) for host in net.hosts())
+        if net.prefixlen >= 32:
+            hosts.append(str(net.network_address))
+        else:
+            hosts.extend(str(host) for host in net.hosts())
         if len(hosts) > max_hosts:
             raise ValueError("Those extra networks include more than 1,024 addresses.")
     return hosts

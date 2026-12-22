@@ -1,6 +1,7 @@
-import type { NextRequest } from "next/server";
+import { after, type NextRequest } from "next/server";
 import { bearerToken, hashHostToken } from "@/lib/codes";
 import { CHECK_IN_SECONDS, callerIp, readJson, reply } from "@/lib/host-api";
+import { syncAfterCheckIn } from "@/lib/ops";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { checkInSchema } from "@/lib/validation";
 
@@ -52,6 +53,13 @@ export async function POST(request: NextRequest) {
     };
     return reply(reason === "dealer_suspended" || reason === "paused" ? 403 : 401, { status: reason, message: messages[reason] ?? messages.unknown_host });
   }
+
+  const tokenHash = hashHostToken(token);
+  after(() => {
+    void syncAfterCheckIn(tokenHash).catch((err) => {
+      console.error("alert sync failed", err);
+    });
+  });
 
   return reply(200, {
     status: "ok",

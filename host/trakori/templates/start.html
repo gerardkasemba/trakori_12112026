@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}How is this office covered? · TraKoRi{% endblock %}
+{% block content %}
+<section class="hero">
+  <div>
+    <p class="eyebrow">This PC</p>
+    <h1>How is this office covered?</h1>
+    <p>{% if trial_days > 0 %}TraKoRi is free for {{ trial_days }} days. After that, a plan keeps the paid features on.{% else %}This office needs a dealer code or a license key. A free trial is not offered right now.{% endif %} Printing on the one copier that stays available does not stop.</p>
+  </div>
+</section>
+<div class="split">
+  <section class="panel">
+    <h2>I have a dealer code</h2>
+    <p class="note">Your copier dealer uses TraKoRi and gave you a code. The dealer pays for monitoring. You will not see trial or payment messages after it connects.</p>
+    <form method="post" action="/start">
+      <input type="hidden" name="choice" value="dealer">
+      <button class="btn" type="submit">Enter the dealer code</button>
+    </form>
+  </section>
+  <section class="panel">
+    <h2>I have a license key</h2>
+    <p class="note">You already bought a plan on the TraKoRi site. The key is on your account page.</p>
+    <form method="post" action="/start">
+      <input type="hidden" name="choice" value="license">
+      <button class="btn" type="submit">Enter the license key</button>
+    </form>
+  </section>
+  {% if trial_days > 0 %}
+  <section class="panel">
+    <h2>Try free for {{ trial_days }} days</h2>
+    <p class="note">Full TraKoRi. The company name from registration is the one TraKoRi keeps for this trial. You can buy a plan later from Settings › License.</p>
+    <form method="post" action="/start">
+      <input type="hidden" name="choice" value="trial">
+      <button class="btn" type="submit">Start the trial</button>
+    </form>
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

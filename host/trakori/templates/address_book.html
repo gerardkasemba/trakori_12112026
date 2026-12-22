@@ -1,191 +1,353 @@
 {% extends "base.html" %}
 {% block title %}Address book · TraKoRi{% endblock %}
 {% block content %}
-<section class="hero">
-  <div>
-    <p class="eyebrow">On this PC</p>
-    <h1>Address book</h1>
-    <p>A person can receive scans by email, by a network folder, or both. Email needs a name and an email address. A network folder needs the computer, the folder path, and the sign-in for that computer. The computer can be a server or the employee's own PC.</p>
+{% set page_tab = page_tab if page_tab in ["people", "add", "settings"] else "people" %}
+{% set supported_brands = ["Kyocera", "Canon", "Ricoh", "HP", "Xerox", "Lexmark", "Toshiba", "Copystar", "UTAX", "Triumph-Adler", "Savin", "Lanier", "Gestetner", "Nashuatec", "Rex-Rotary", "Infotec", "FUJIFILM"] %}
+<section class="w-full">
+  <div class="mb-5">
+    <h1 class="text-2xl font-bold text-ink">Address book</h1>
+    <p class="text-muted mt-1 max-w-3xl">One contact list, pushed to every copier regardless of brand. A person can receive scans by email, by a network folder, or both.</p>
   </div>
-</section>
-{% if notice %}<p class="flash {{ 'bad' if notice_bad else '' }}">{{ notice }}</p>{% endif %}
-<section class="panel">
-  <h2>Email for new people</h2>
-  <p>If addresses at this office share an ending, enter it once. TraKoRi adds it to each new person. A typed address is kept when someone does not follow the pattern.</p>
-  <form class="person-form" id="email-style" method="post" action="/address-book/email-style">
-    <label>Email ending
-      <span class="ending"><span aria-hidden="true">@</span><input name="email_domain" value="{{ email_domain }}" placeholder="trakori.com" autocomplete="off" spellcheck="false"></span>
-      <span class="hint">Such as trakori.com. Leave it blank to type every address yourself.</span>
-    </label>
-    <fieldset class="send-by email-patterns">
-      <legend>Build the address from the name</legend>
-      <span class="hint">Uses the first word and the last word. Jane Mary Doe uses Jane and Doe.</span>
-      <label class="choice">
-        <input type="radio" name="email_pattern" value="" {{ "checked" if not email_pattern else "" }}>
-        <span><b>I'll type each address</b><small>Only the ending is added, when you leave it off.</small></span>
-      </label>
-      <label class="choice">
-        <input type="radio" name="email_pattern" value="initial_last" {{ "checked" if email_pattern == "initial_last" else "" }}>
-        <span><b>First letter, then the last name</b><small>Jane Doe becomes jdoe@{{ email_domain or "trakori.com" }}</small></span>
-      </label>
-      <label class="choice">
-        <input type="radio" name="email_pattern" value="first_dot_last" {{ "checked" if email_pattern == "first_dot_last" else "" }}>
-        <span><b>First name, a dot, then the last name</b><small>Jane Doe becomes jane.doe@{{ email_domain or "trakori.com" }}</small></span>
-      </label>
-      <label class="choice">
-        <input type="radio" name="email_pattern" value="initial_dot_last" {{ "checked" if email_pattern == "initial_dot_last" else "" }}>
-        <span><b>First letter, a dot, then the last name</b><small>Jane Doe becomes j.doe@{{ email_domain or "trakori.com" }}</small></span>
-      </label>
-    </fieldset>
-    <div class="form-actions">
-      <button class="btn" type="submit">Save for new contacts</button>
+
+  <div class="bg-surface border border-line rounded-2xl p-5 mb-5">
+    <div class="text-[11px] uppercase tracking-wide text-muted mb-2.5">Fully supported machines</div>
+    <div class="flex flex-wrap gap-2">
+      {% for brand in supported_brands %}
+      <span class="inline-flex items-center gap-2 rounded-full bg-surface border border-line pl-1 pr-3 py-1">
+        <span class="w-6 h-6 rounded-full grid place-items-center text-[11px] font-bold font-display bg-accent-soft text-accent">{{ brand[:1] }}</span>
+        <span class="text-sm font-medium text-ink">{{ brand }}</span>
+      </span>
+      {% endfor %}
     </div>
-  </form>
-</section>
-<section class="panel">
-  <h2>Add a person</h2>
-  <form class="person-form" id="add-person" method="post" action="/address-book" data-domain="{{ email_domain }}" data-pattern="{{ email_pattern }}">
-    <label>Name <input name="full_name" required placeholder="Jane Doe" autocomplete="name"></label>
-    <div class="dest-fields" data-dest="email">
-      <label>Email
-        <input name="email" type="text" inputmode="email" autocomplete="off" {% if not email_domain %}required{% endif %} placeholder="{% if email_pattern == 'initial_last' %}jdoe{% elif email_pattern == 'first_dot_last' %}jane.doe{% elif email_pattern == 'initial_dot_last' %}j.doe{% else %}jane{% endif %}{% if email_domain %}@{{ email_domain }}{% else %}@example.com{% endif %}">
-        <span class="hint" id="email-fill-hint">{% if email_domain and email_pattern %}This fills in as you type the name. Type a different address if this person does not follow the pattern.{% elif email_domain %}@{{ email_domain }} is added when you leave the ending off.{% else %}Choose an ending and a name pattern above, and this fills in as you type the name.{% endif %}</span>
-      </label>
-      <label>PIN, optional <input name="pin_code" inputmode="numeric" placeholder="Only if the copier asks"></label>
-    </div>
-    <fieldset class="send-by">
-      <legend>Send scans by</legend>
-      <span class="hint">Choose email, a network folder, or both.</span>
-      <label class="choice">
-        <input type="checkbox" name="destination" value="email" checked>
-        <span><b>Email scan</b><small>A name and an email address. A PIN is optional.</small></span>
-      </label>
-      <label class="choice">
-        <input type="checkbox" name="destination" value="smb">
-        <span><b>Network folder (SMB)</b><small>A folder on a server, or on the employee's own computer.</small></span>
-      </label>
-    </fieldset>
-    <div class="dest-fields" data-dest="smb">
-      <label class="wide">Computer
-        <input name="smb_host" required placeholder="JANE-PC or 10.5.0.40">
-        <span class="hint">A server, or the name of the employee's own computer.</span>
-      </label>
-      <label class="wide">Folder path
-        <input name="smb_path" required placeholder="Scans or Users\Jane\Scans">
-        <span class="hint">You can paste a full path such as \\JANE-PC\Users\Jane\Scans.</span>
-      </label>
-      <label>Username <input name="smb_username" required autocomplete="off"></label>
-      <label>Password <input name="smb_password" type="password" required autocomplete="new-password"></label>
-    </div>
-    <div class="form-actions">
-      <button class="btn" type="submit">Add person</button>
-    </div>
-  </form>
-</section>
-<section class="panel">
-  <div class="panel-head">
-    <h2>People</h2>
-    {% if people %}<a href="/api/address-book.csv">Download CSV</a>{% endif %}
+    <p class="text-xs text-muted mt-2.5">TraKoRi sends and pulls the address book on these. A network folder is written to Kyocera, Canon, Ricoh, HP, Xerox, and Lexmark. One Touch keys are written on a Kyocera.</p>
   </div>
-  {% if people %}
-  <div class="people-tools">
-    <input id="people-filter" type="search" placeholder="Find a person" aria-label="Find a person">
-    <button class="btn quiet" type="button" id="people-all">Select all</button>
-    <button class="btn quiet" type="button" id="people-none">Unselect all</button>
-    <button class="btn bad" type="button" id="people-remove" hidden>Remove all</button>
-    <span id="people-count"></span>
+
+  {% if notice %}<p class="flash {{ 'bad' if notice_bad else '' }} mb-4">{{ notice }}</p>{% endif %}
+
+  <div class="inline-flex bg-raised border border-line rounded-lg p-1 mb-5" data-segab>
+    <button class="seg {{ 'seg-on' if page_tab == 'people' else '' }}" type="button" data-atab="people">People</button>
+    <button class="seg {{ 'seg-on' if page_tab == 'add' else '' }}" type="button" data-atab="add">Add a person</button>
+    <button class="seg {{ 'seg-on' if page_tab == 'settings' else '' }}" type="button" data-atab="settings">Settings</button>
   </div>
-  <p class="note">Tick the people to send to a copier. Select all covers the whole list, including anyone hidden by the search. Remove all then deletes that whole list.</p>
-  <div class="people-list address-people">
-  {% for person in people %}
-  <article class="person" data-find="{{ person.full_name }} {{ person.email }} {{ person.network }}">
-    <label class="check">
-      <input class="person-pick" type="checkbox" name="contact_id" value="{{ person.id }}" form="copier-send">
-    </label>
-    <div class="who">
-    <strong>{{ person.full_name }}</strong>
-    <span class="where">
-      {% if person.destination != "smb" %}Email {{ person.email }}{% if person.pin_code %} · PIN {{ person.pin_code }}{% endif %}{% endif %}
-      {% if person.destination == "both" %} · {% endif %}
-      {% if person.destination != "email" %}Network folder {{ person.network }} · {{ person.smb_username }}{% if person.password_set %} · password saved{% endif %}{% endif %}
-    </span>
-    <button class="person-edit-btn" type="button" aria-expanded="false">Edit</button>
-    </div>
-    <form method="post" action="/address-book/{{ person.id }}/delete">
-      <button class="btn quiet" type="submit">Remove</button>
-    </form>
-    <form class="person-form person-edit" method="post" action="/address-book/{{ person.id }}/edit" hidden>
-      <label>Name <input name="full_name" value="{{ person.full_name }}" required></label>
-      <fieldset class="send-by">
-        <legend>Send scans by</legend>
-        <span class="hint">Choose email, a network folder, or both.</span>
-        <label class="choice">
-          <input type="checkbox" name="destination" value="email" {{ "checked" if person.destination != "smb" else "" }}>
-          <span><b>Email scan</b><small>A name and an email address. A PIN is optional.</small></span>
-        </label>
-        <label class="choice">
-          <input type="checkbox" name="destination" value="smb" {{ "checked" if person.destination in ("smb", "both") else "" }}>
-          <span><b>Network folder (SMB)</b><small>A folder on a server, or on the employee's own computer.</small></span>
-        </label>
-      </fieldset>
-      <div class="dest-fields" data-dest="email">
-        <label>Email <input name="email" type="email" value="{{ person.email }}" required></label>
-        <label>PIN, optional <input name="pin_code" value="{{ person.pin_code or '' }}" inputmode="numeric"></label>
+
+  <div class="spanel {{ 'spanel-on' if page_tab == 'people' else '' }}" data-apanel="people">
+    <div class="bg-surface border border-line rounded-2xl p-5 mb-4">
+      <div class="flex items-center justify-between gap-3 mb-3">
+        <h2 class="text-base font-semibold text-ink">{{ people|length }} {{ 'person' if people|length == 1 else 'people' }}</h2>
+        {% if people %}
+        <a href="/api/address-book.csv" class="inline-flex items-center gap-1.5 text-sm text-accent font-medium hover:underline">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 3v12"/><path d="m8 11 4 4 4-4"/><path d="M5 21h14"/></svg>
+          Download CSV
+        </a>
+        {% endif %}
       </div>
-      <div class="dest-fields" data-dest="smb">
-        <label class="wide">Computer
-          <input name="smb_host" value="{{ person.smb_host }}" required placeholder="JANE-PC or 10.5.0.40">
-          <span class="hint">A server, or the name of the employee's own computer.</span>
+      {% if people %}
+      <div class="flex items-center gap-2 flex-wrap mb-3">
+        <label class="relative flex-1 min-w-[200px] m-0">
+          <svg class="absolute left-3 top-1/2 -translate-y-1/2 text-muted" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3-3"/></svg>
+          <input id="people-filter" type="search" placeholder="Find a person" aria-label="Find a person" class="w-full bg-raised border border-line rounded-lg pl-9 pr-3 py-2 text-sm text-ink placeholder:text-muted">
         </label>
-        <label class="wide">Folder path
-          <input name="smb_path" value="{{ person.smb_path }}" required placeholder="Scans or Users\Jane\Scans">
-          <span class="hint">You can paste a full path such as \\JANE-PC\Users\Jane\Scans.</span>
-        </label>
-        <label>Username <input name="smb_username" value="{{ person.smb_username }}" required autocomplete="off"></label>
-        <label>Password
-          <input name="smb_password" type="password" autocomplete="new-password" {{ "" if person.password_set else "required" }}
-                 placeholder="{{ 'Leave blank to keep the saved password' if person.password_set else '' }}">
-        </label>
+        <button id="people-all" class="rounded-lg border border-line bg-raised text-ink px-3 py-2 text-sm font-semibold hover:border-accent" type="button">Select all</button>
+        <button id="people-none" class="rounded-lg border border-line bg-raised text-ink px-3 py-2 text-sm font-semibold hover:border-accent" type="button">Unselect all</button>
+        <button id="people-remove" class="rounded-lg border border-line bg-bad-bg text-bad px-3 py-2 text-sm font-semibold" type="button" hidden>Remove all</button>
+        <span id="people-count" class="text-sm text-muted"></span>
       </div>
-      <div class="form-actions">
-        <button class="btn" type="submit">Save</button>
+      <p class="text-xs text-muted mb-3">Tick the people to send to a copier, then open the push panel below. Select all covers the whole list, including anyone hidden by the search. Remove all then deletes that whole list.</p>
+      <div class="address-people divide-y divide-line border border-line rounded-xl overflow-hidden max-h-[26rem] overflow-y-auto">
+      {% for person in people %}
+      {% set parts = person.full_name.split() %}
+      {% set initials = ((parts[0][:1] if parts else '') ~ (parts[1][:1] if parts|length > 1 else ''))|upper %}
+      <article class="person" data-find="{{ person.full_name }} {{ person.email }} {{ person.network }}">
+        <label class="check m-0">
+          <input class="person-pick" type="checkbox" name="contact_id" value="{{ person.id }}" form="copier-send">
+        </label>
+        <div class="w-9 h-9 rounded-full bg-raised border border-line grid place-items-center text-xs font-semibold text-ink shrink-0">{{ initials or '?' }}</div>
+        <div class="who min-w-0 flex-1">
+          <div class="text-sm font-medium text-ink truncate">{{ person.full_name }}</div>
+          <div class="text-xs text-muted truncate">
+            {% if person.destination != "smb" %}Email {{ person.email }}{% if person.pin_code %} · PIN {{ person.pin_code }}{% endif %}{% endif %}
+            {% if person.destination == "both" %} · {% endif %}
+            {% if person.destination != "email" %}Network folder {{ person.network }} · {{ person.smb_username }}{% if person.password_set %} · password saved{% endif %}{% endif %}
+            {% if person.one_touch %} · One Touch{% endif %}
+          </div>
+        </div>
+        <button class="person-edit-btn text-xs text-accent font-semibold hover:underline px-1.5" type="button" aria-expanded="false">Edit</button>
+        <form method="post" action="/address-book/{{ person.id }}/delete">
+          <button class="text-xs text-bad font-semibold hover:underline px-1.5" type="submit">Remove</button>
+        </form>
+        <form class="person-form person-edit" method="post" action="/address-book/{{ person.id }}/edit" hidden>
+          <label class="block text-sm text-muted mb-1">Name <input name="full_name" value="{{ person.full_name }}" required class="w-full bg-surface border border-line rounded-lg px-3 py-2 text-sm text-ink"></label>
+          <div>
+            <div class="text-sm font-semibold text-ink mb-1">Send scans by</div>
+            <p class="text-xs text-muted mb-2">Choose email, a network folder, or both.</p>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label class="opt">
+                <input type="checkbox" name="destination" value="email" class="w-4 h-4" {{ "checked" if person.destination != "smb" else "" }}>
+                <span><span class="text-sm font-semibold text-ink">Email scan</span><span class="block text-xs text-muted mt-0.5">A name and an email address. A PIN is optional.</span></span>
+              </label>
+              <label class="opt">
+                <input type="checkbox" name="destination" value="smb" class="w-4 h-4" {{ "checked" if person.destination in ("smb", "both") else "" }}>
+                <span><span class="text-sm font-semibold text-ink">Network folder (SMB)</span><span class="block text-xs text-muted mt-0.5">A folder on a server, or on the employee's own computer.</span></span>
+              </label>
+            </div>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3" data-dest="email">
+            <label class="block text-sm text-muted mb-1">Email <input name="email" type="email" value="{{ person.email }}" required class="w-full bg-surface border border-line rounded-lg px-3 py-2 text-sm text-ink"></label>
+            <label class="block text-sm text-muted mb-1">PIN <span class="font-normal">· optional</span> <input name="pin_code" value="{{ person.pin_code or '' }}" inputmode="numeric" class="w-full bg-surface border border-line rounded-lg px-3 py-2 text-sm text-ink"></label>
+          </div>
+          <div class="rounded-xl border border-line p-4 space-y-3" data-dest="smb">
+            <div class="text-sm font-semibold text-ink">This folder</div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label class="block text-sm text-muted mb-1 sm:col-span-2">Computer
+                <input name="smb_host" value="{{ person.smb_host }}" required placeholder="JANE-PC or 10.5.0.40" class="w-full bg-surface border border-line rounded-lg px-3 py-2 text-sm text-ink placeholder:text-muted">
+                <span class="hint">A server, or the name of the employee's own computer.</span>
+              </label>
+              <label class="block text-sm text-muted mb-1 sm:col-span-2">Folder path
+                <input name="smb_path" value="{{ person.smb_path }}" required placeholder="Scans or Users\Jane\Scans" class="w-full bg-surface border border-line rounded-lg px-3 py-2 text-sm text-ink placeholder:text-muted">
+                <span class="hint">You can paste a full path such as \\JANE-PC\Users\Jane\Scans.</span>
+              </label>
+              <label class="block text-sm text-muted mb-1">Username <input name="smb_username" value="{{ person.smb_username }}" required autocomplete="off" class="w-full bg-surface border border-line rounded-lg px-3 py-2 text-sm text-ink"></label>
+              <label class="block text-sm text-muted mb-1">Password
+                <span class="secret-row">
+                  <input name="smb_password" type="password" value="{{ person.smb_password or '' }}" autocomplete="new-password" {{ "" if person.password_set else "required" }}
+                         placeholder="{{ 'Leave blank to keep the saved password for this same account' if person.password_set and not person.smb_password else '' }}"
+                         class="w-full bg-surface border border-line rounded-lg px-3 py-2 text-sm text-ink placeholder:text-muted">
+                  <button class="rounded-lg border border-line bg-raised text-ink px-3 py-2 text-sm font-semibold hover:border-accent shrink-0" type="button" data-toggle-secret>Show</button>
+                </span>
+              </label>
+            </div>
+            <button class="rounded-lg border border-line bg-raised text-ink px-3 py-2 text-sm font-semibold hover:border-accent" type="button" data-test-smb>Test connection</button>
+            <p class="note" data-smb-result hidden></p>
+          </div>
+          <label class="opt">
+            <input type="checkbox" name="one_touch" value="1" class="w-4 h-4" {{ "checked" if person.one_touch else "" }}>
+            <span><span class="text-sm font-semibold text-ink">One Touch</span><span class="block text-xs text-muted mt-0.5">When this person is sent to a Kyocera or a Canon, TraKoRi can add a One Touch key.</span></span>
+          </label>
+          <button class="rounded-lg bg-accent text-accent-ink px-4 py-2 text-sm font-semibold hover:bg-accent-dark self-start" type="submit">Save</button>
+        </form>
+      </article>
+      {% endfor %}
       </div>
-    </form>
-  </article>
-  {% endfor %}
-  </div>
-  <form id="people-remove-form" method="post" action="/address-book/remove" hidden></form>
-  {% else %}
-  <p>No one is in the address book yet.</p>
-  {% endif %}
-</section>
-<section class="panel">
-  <h2>Copier address book</h2>
-  <p>Tick people above, then choose the copier. The copier username and password sign in on that copier. Email is written into its address book. A network folder becomes a shortcut on a Lexmark. Pull brings the copier's people here.</p>
-  {% if copiers %}
-  <form class="field-grid" id="copier-send" method="post" action="/address-book/sync">
-    <input type="hidden" name="choose" value="1">
-    <label>Copier
-      <select name="printer_id" required>
-        <option value="">Choose a copier</option>
-        {% for copier in copiers %}
-        <option value="{{ copier.id }}">{{ copier.brand }} {{ copier.model }} · {{ copier.ip_address }}</option>
-        {% endfor %}
-      </select>
-    </label>
-    <label>Copier username <input name="admin_user" value="{{ admin_user }}" autocomplete="off"></label>
-    <label>Copier password <input name="admin_password" type="password" autocomplete="off" placeholder="Blank tries the factory password"></label>
-    <label><input type="checkbox" name="accept_cert" value="on"> Accept the copier's new certificate</label>
-    <div class="form-actions">
-      <button class="btn" type="submit">Send address book</button>
-      <button class="btn quiet" type="submit" formaction="/address-book/pull">Pull address book</button>
+      <form id="people-remove-form" method="post" action="/address-book/remove" hidden></form>
+      {% else %}
+      <p class="text-sm text-muted">No one is in the address book yet. Add a person, then send the list to a copier.</p>
+      {% endif %}
     </div>
-  </form>
-  {% else %}
-  <p>No copier is on this host yet. Scan the network, then choose one here.</p>
-  {% endif %}
+
+    <div class="bg-surface border border-line rounded-2xl p-5">
+      <h2 class="text-base font-semibold text-ink">Send to a copier</h2>
+      <p class="text-sm text-muted mt-0.5 mb-3 max-w-3xl">Writes the ticked people into the copier's address book. The copier username signs in on that copier. Leave the password blank when this copier does not use one, and leave both blank when it asks for nothing. A network folder is written to Kyocera, Canon, Ricoh, HP, Xerox, and Lexmark. Pull brings the copier's people here.</p>
+      {% if copiers %}
+      <form id="copier-send" method="post" action="/address-book/sync">
+        <input type="hidden" name="choose" value="1">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <label class="block text-sm text-muted mb-1">Copier
+            <select name="printer_id" required class="w-full bg-surface border border-line rounded-lg px-3 py-2 text-sm text-ink">
+              <option value="">Choose a copier</option>
+              {% for copier in copiers %}
+              <option value="{{ copier.id }}" data-brand="{{ copier.brand }}" data-start="{{ copier.one_touch_start_key or '' }}">{{ copier.brand }} {{ copier.model }} · {{ copier.ip_address }}</option>
+              {% endfor %}
+            </select>
+          </label>
+          <label class="block text-sm text-muted mb-1">Copier username <input name="admin_user" value="{{ admin_user }}" autocomplete="off" class="w-full bg-surface border border-line rounded-lg px-3 py-2 text-sm text-ink"></label>
+          <label class="block text-sm text-muted mb-1">Copier password <input name="admin_password" type="password" autocomplete="off" placeholder="Leave blank when this copier has no password" class="w-full bg-surface border border-line rounded-lg px-3 py-2 text-sm text-ink placeholder:text-muted"></label>
+        </div>
+        <label class="flex items-center gap-2 text-sm text-ink mt-3">
+          <input type="checkbox" name="accept_cert" value="on" class="w-4 h-4">
+          <span>Accept the copier's new certificate</span>
+        </label>
+        <div id="one-touch-send" class="mt-3 space-y-3" hidden>
+          <label class="opt">
+            <input type="checkbox" name="one_touch" value="1" class="w-4 h-4">
+            <span><span class="text-sm font-semibold text-ink">One Touch</span><span class="block text-xs text-muted mt-0.5">Add a key for each person sent to this Kyocera or Canon.</span></span>
+          </label>
+          <label class="block text-sm text-muted mb-1 max-w-xs">First empty key
+            <input name="one_touch_start_key" inputmode="numeric" placeholder="The first key you know is empty" class="w-full bg-surface border border-line rounded-lg px-3 py-2 text-sm text-ink placeholder:text-muted">
+          </label>
+        </div>
+        <div class="mt-4 flex items-center gap-2 flex-wrap">
+          <button class="rounded-lg bg-accent text-accent-ink px-3 py-2 text-sm font-semibold hover:bg-accent-dark" type="submit">Send address book</button>
+          <button class="rounded-lg border border-line bg-raised text-ink px-3 py-2 text-sm font-semibold hover:border-accent" type="submit" formaction="/address-book/pull">Pull address book</button>
+        </div>
+      </form>
+      {% else %}
+      <p class="text-sm text-muted">No copier is on this host yet. Scan the network, then choose one here.</p>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="spanel {{ 'spanel-on' if page_tab == 'add' else '' }}" data-apanel="add">
+    <div class="bg-surface border border-line rounded-2xl p-5">
+      <form class="person-form space-y-5" id="add-person" method="post" action="/address-book" data-domain="{{ email_domain }}" data-pattern="{{ email_pattern }}">
+        <div>
+          <h2 class="text-base font-semibold text-ink">Add a person</h2>
+          <p class="text-sm text-muted mt-0.5">With an email ending and a name pattern set under Settings, the email fills in as you type the name.</p>
+        </div>
+        <label class="block text-sm text-muted mb-1">Name
+          <input name="full_name" required placeholder="Jane Doe" autocomplete="name" class="w-full bg-surface border border-line rounded-lg px-3 py-2 text-sm text-ink placeholder:text-muted">
+        </label>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3" data-dest="email">
+          <label class="block text-sm text-muted mb-1">Email
+            <input name="email" type="text" inputmode="email" autocomplete="off" {% if not email_domain %}required{% endif %} placeholder="{% if email_pattern == 'initial_last' %}jdoe{% elif email_pattern == 'first_dot_last' %}jane.doe{% elif email_pattern == 'initial_dot_last' %}j.doe{% else %}jane{% endif %}{% if email_domain %}@{{ email_domain }}{% else %}@example.com{% endif %}" class="w-full bg-surface border border-line rounded-lg px-3 py-2 text-sm text-ink placeholder:text-muted">
+            <span class="hint" id="email-fill-hint">{% if email_domain and email_pattern %}This fills in as you type the name. Type a different address if this person does not follow the pattern.{% elif email_domain %}@{{ email_domain }} is added when you leave the ending off.{% else %}Choose an ending and a name pattern under Settings, and this fills in as you type the name.{% endif %}</span>
+          </label>
+          <label class="block text-sm text-muted mb-1">PIN <span class="font-normal">· optional</span>
+            <input name="pin_code" inputmode="numeric" placeholder="Only if the copier asks" class="w-full bg-surface border border-line rounded-lg px-3 py-2 text-sm text-ink placeholder:text-muted">
+          </label>
+        </div>
+        <div>
+          <div class="text-sm font-semibold text-ink mb-1">Send scans by</div>
+          <p class="text-xs text-muted mb-2">Choose email, a network folder, or both.</p>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <label class="opt">
+              <input type="checkbox" name="destination" value="email" checked class="w-4 h-4">
+              <span><span class="text-sm font-semibold text-ink">Email scan</span><span class="block text-xs text-muted mt-0.5">A name and an email address. A PIN is optional.</span></span>
+            </label>
+            <label class="opt">
+              <input type="checkbox" name="destination" value="smb" class="w-4 h-4">
+              <span><span class="text-sm font-semibold text-ink">Network folder (SMB)</span><span class="block text-xs text-muted mt-0.5">A folder on a server, or on the employee's own computer.</span></span>
+            </label>
+          </div>
+        </div>
+        <div class="rounded-xl border border-line p-4 space-y-3" data-dest="smb">
+          <div class="text-sm font-semibold text-ink">This folder</div>
+          <label class="opt">
+            <input type="radio" name="smb_mode" value="existing" checked class="w-4 h-4">
+            <span><span class="text-sm font-semibold text-ink">The folder is already there</span><span class="block text-xs text-muted mt-0.5">TraKoRi only saves the computer, the path, the user, and the password.</span></span>
+          </label>
+          <label class="opt">
+            <input type="radio" name="smb_mode" value="create" class="w-4 h-4">
+            <span><span class="text-sm font-semibold text-ink">Create it on a Windows PC</span><span class="block text-xs text-muted mt-0.5">Pick a user and a drive on that computer. The folder uses the name above, and a shortcut is placed on that user's desktop.</span></span>
+          </label>
+          <label class="opt">
+            <input type="radio" name="smb_mode" value="mac" class="w-4 h-4">
+            <span><span class="text-sm font-semibold text-ink">This is a Mac</span><span class="block text-xs text-muted mt-0.5">TraKoRi records the Public folder. On the Mac, create that folder, choose Make Alias for the desktop, and turn on File Sharing.</span></span>
+          </label>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1" data-smb="existing">
+            <label class="block text-sm text-muted mb-1 sm:col-span-2">Computer
+              <input name="smb_host" required placeholder="JANE-PC or 10.5.0.40" class="w-full bg-surface border border-line rounded-lg px-3 py-2 text-sm text-ink placeholder:text-muted">
+              <span class="hint">A server, or the name of the employee's own computer.</span>
+            </label>
+            <label class="block text-sm text-muted mb-1 sm:col-span-2">Folder path
+              <input name="smb_path" required placeholder="Scans or Users\Jane\Scans" class="w-full bg-surface border border-line rounded-lg px-3 py-2 text-sm text-ink placeholder:text-muted">
+              <span class="hint">You can paste a full path such as \\JANE-PC\Users\Jane\Scans.</span>
+            </label>
+            <label class="block text-sm text-muted mb-1">Username <input name="smb_username" required autocomplete="off" class="w-full bg-surface border border-line rounded-lg px-3 py-2 text-sm text-ink"></label>
+            <label class="block text-sm text-muted mb-1">Password <input name="smb_password" type="password" required autocomplete="new-password" class="w-full bg-surface border border-line rounded-lg px-3 py-2 text-sm text-ink"></label>
+            <div class="sm:col-span-2">
+              <button class="rounded-lg border border-line bg-raised text-ink px-3 py-2 text-sm font-semibold hover:border-accent" type="button" data-test-smb>Test connection</button>
+              <p class="note" data-smb-result hidden></p>
+            </div>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1" data-smb="create">
+            <label class="block text-sm text-muted mb-1 sm:col-span-2">User
+              <select name="network_user" class="w-full bg-surface border border-line rounded-lg px-3 py-2 text-sm text-ink">
+                <option value="">Choose a user</option>
+                {% for account in network_users %}
+                <option value="{{ account.id }}" data-computer="{{ account.computer_name or '' }}">{{ account.name }} on {{ account.computer_name }}</option>
+                {% endfor %}
+                <option value="manual">Type a name</option>
+              </select>
+              <span class="hint">These are the Windows accounts already found on the network. Type a name if the person is not in the list.</span>
+            </label>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:col-span-2" data-manual hidden>
+              <label class="block text-sm text-muted mb-1">Display name <input name="manual_name" autocomplete="name" placeholder="Jane Doe" class="w-full bg-surface border border-line rounded-lg px-3 py-2 text-sm text-ink placeholder:text-muted"></label>
+              <label class="block text-sm text-muted mb-1">Computer <input name="manual_host" placeholder="JANE-PC" class="w-full bg-surface border border-line rounded-lg px-3 py-2 text-sm text-ink placeholder:text-muted"></label>
+            </div>
+            <label class="block text-sm text-muted mb-1 sm:col-span-2">Drive
+              <select name="drive_letter" class="w-full bg-surface border border-line rounded-lg px-3 py-2 text-sm text-ink">
+                <option value="">Choose a drive</option>
+              </select>
+              <span class="hint" data-drive-note>Choose a user to see the drives on that computer.</span>
+            </label>
+            <label class="block text-sm text-muted mb-1" data-drive-typed hidden>Drive letter
+              <input name="drive_typed" maxlength="2" placeholder="D" autocomplete="off" class="w-full bg-surface border border-line rounded-lg px-3 py-2 text-sm text-ink placeholder:text-muted">
+            </label>
+            <label class="block text-sm text-muted mb-1">Password
+              <input name="smb_password" type="password" autocomplete="new-password" class="w-full bg-surface border border-line rounded-lg px-3 py-2 text-sm text-ink">
+              <span class="hint">The Windows password for that user. The copier uses it to open the folder.</span>
+            </label>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1" data-smb="mac">
+            <label class="block text-sm text-muted mb-1">Mac name <input name="mac_name" placeholder="JANE-MAC" autocomplete="off" class="w-full bg-surface border border-line rounded-lg px-3 py-2 text-sm text-ink placeholder:text-muted"></label>
+            <label class="block text-sm text-muted mb-1">Short name
+              <input name="mac_account" placeholder="jane" autocomplete="off" class="w-full bg-surface border border-line rounded-lg px-3 py-2 text-sm text-ink placeholder:text-muted">
+              <span class="hint">The name of the home folder in Finder.</span>
+            </label>
+            <label class="block text-sm text-muted mb-1">Username <input name="mac_username" autocomplete="off" placeholder="The account that opens the folder" class="w-full bg-surface border border-line rounded-lg px-3 py-2 text-sm text-ink placeholder:text-muted"></label>
+            <label class="block text-sm text-muted mb-1">Password <input name="mac_password" type="password" autocomplete="new-password" class="w-full bg-surface border border-line rounded-lg px-3 py-2 text-sm text-ink"></label>
+            <p class="note sm:col-span-2">On the Mac, open the Public folder, create a folder named for this person, choose Make Alias, and turn on File Sharing. The Mac has to be awake when someone scans.</p>
+          </div>
+        </div>
+        <label class="opt">
+          <input type="checkbox" name="one_touch" value="1" class="w-4 h-4">
+          <span><span class="text-sm font-semibold text-ink">One Touch</span><span class="block text-xs text-muted mt-0.5">When this person is sent to a Kyocera or a Canon, TraKoRi can add a One Touch key.</span></span>
+        </label>
+        <button class="rounded-lg bg-accent text-accent-ink px-4 py-2 text-sm font-semibold hover:bg-accent-dark self-start" type="submit">Add person</button>
+      </form>
+    </div>
+  </div>
+
+  <div class="spanel {{ 'spanel-on' if page_tab == 'settings' else '' }}" data-apanel="settings">
+    <div class="bg-surface border border-line rounded-2xl p-5">
+      <form class="person-form space-y-5" id="email-style" method="post" action="/address-book/email-style">
+        <div>
+          <h2 class="text-base font-semibold text-ink">Email for new people</h2>
+          <p class="text-sm text-muted mt-0.5 max-w-3xl">If addresses at this office share an ending, enter it once. TraKoRi adds it to each new person. A typed address is kept when someone does not follow the pattern.</p>
+        </div>
+        <div class="max-w-md">
+          <label class="block text-sm text-muted mb-1">Email ending
+            <span class="flex items-center rounded-lg border border-line bg-surface overflow-hidden focus-within:border-accent mt-1">
+              <span class="px-3 text-muted" aria-hidden="true">@</span>
+              <input name="email_domain" value="{{ email_domain }}" placeholder="trakori.com" autocomplete="off" spellcheck="false" class="flex-1 bg-transparent px-1 py-2 text-sm text-ink placeholder:text-muted focus:outline-none border-0 mt-0">
+            </span>
+            <span class="hint">Such as trakori.com. Leave it blank to type every address yourself.</span>
+          </label>
+        </div>
+        <div>
+          <div class="text-sm font-semibold text-ink mb-1">Build the address from the name</div>
+          <p class="text-xs text-muted mb-3">Uses the first word and the last word. Jane Mary Doe uses Jane and Doe.</p>
+          <div class="space-y-3">
+            <label class="opt">
+              <input type="radio" name="email_pattern" value="" class="w-4 h-4" {{ "checked" if not email_pattern else "" }}>
+              <span><span class="text-sm font-semibold text-ink">I'll type each address</span><span class="block text-xs text-muted mt-0.5">Only the ending is added, when you leave it off.</span></span>
+            </label>
+            <label class="opt">
+              <input type="radio" name="email_pattern" value="initial_last" class="w-4 h-4" {{ "checked" if email_pattern == "initial_last" else "" }}>
+              <span><span class="text-sm font-semibold text-ink">First letter, then the last name</span><span class="block text-xs text-muted mt-0.5">Jane Doe becomes jdoe@{{ email_domain or "trakori.com" }}</span></span>
+            </label>
+            <label class="opt">
+              <input type="radio" name="email_pattern" value="first_dot_last" class="w-4 h-4" {{ "checked" if email_pattern == "first_dot_last" else "" }}>
+              <span><span class="text-sm font-semibold text-ink">First name, a dot, then the last name</span><span class="block text-xs text-muted mt-0.5">Jane Doe becomes jane.doe@{{ email_domain or "trakori.com" }}</span></span>
+            </label>
+            <label class="opt">
+              <input type="radio" name="email_pattern" value="initial_dot_last" class="w-4 h-4" {{ "checked" if email_pattern == "initial_dot_last" else "" }}>
+              <span><span class="text-sm font-semibold text-ink">First letter, a dot, then the last name</span><span class="block text-xs text-muted mt-0.5">Jane Doe becomes j.doe@{{ email_domain or "trakori.com" }}</span></span>
+            </label>
+          </div>
+        </div>
+        <button class="rounded-lg bg-accent text-accent-ink px-4 py-2 text-sm font-semibold hover:bg-accent-dark self-start" type="submit">Save for new contacts</button>
+      </form>
+    </div>
+  </div>
 </section>
 <script>
+function applyOneTouch() {
+  const form = document.getElementById("copier-send");
+  const block = document.getElementById("one-touch-send");
+  if (!form || !block) return;
+  const select = form.querySelector("[name=printer_id]");
+  const option = select && select.options[select.selectedIndex];
+  const brand = (option && option.dataset.brand || "").toLowerCase();
+  const show = brand.indexOf("kyocera") >= 0 || brand.indexOf("canon") >= 0;
+  block.hidden = !show;
+  block.querySelectorAll("input").forEach((input) => { input.disabled = !show; });
+  const key = block.querySelector("[name=one_touch_start_key]");
+  if (show && key && !key.value && option && option.dataset.start) key.value = option.dataset.start;
+}
+applyOneTouch();
+const copierPick = document.querySelector("#copier-send [name=printer_id]");
+if (copierPick) copierPick.addEventListener("change", applyOneTouch);
 function applyDestination(form) {
   const picked = [...form.querySelectorAll("[name=destination]:checked")].map((input) => input.value);
   form.querySelectorAll("[data-dest]").forEach((block) => {
@@ -196,11 +358,132 @@ function applyDestination(form) {
     });
   });
 }
+function chosenComputer(form) {
+  const pick = form.querySelector("[name=network_user]");
+  if (!pick || !pick.value) return "";
+  if (pick.value === "manual") return (form.querySelector("[name=manual_host]")?.value || "").trim();
+  return pick.selectedOptions[0]?.dataset.computer || "";
+}
+function loadDrives(form) {
+  const select = form.querySelector("[name=drive_letter]");
+  const note = form.querySelector("[data-drive-note]");
+  const typed = form.querySelector("[data-drive-typed]");
+  if (!select || select.disabled) return;
+  const computer = chosenComputer(form);
+  const previous = select.value;
+  select.replaceChildren();
+  const waiting = document.createElement("option");
+  waiting.value = "";
+  waiting.textContent = "Choose a drive";
+  select.appendChild(waiting);
+  const typedInput = typed ? typed.querySelector("input") : null;
+  if (!computer) {
+    if (note) note.textContent = "Choose a user to see the drives on that computer.";
+    if (typed) typed.hidden = true;
+    if (typedInput) typedInput.disabled = true;
+    return;
+  }
+  if (note) note.textContent = "Looking for drives on that computer...";
+  fetch("/address-book/drives?computer=" + encodeURIComponent(computer))
+    .then((response) => response.json())
+    .then((body) => {
+      const drives = Array.isArray(body.drives) ? body.drives : [];
+      drives.forEach((drive) => {
+        const option = document.createElement("option");
+        option.value = drive.letter;
+        option.textContent = drive.letter + ": " + (drive.label || "Local Disk");
+        select.appendChild(option);
+      });
+      if (previous && [...select.options].some((item) => item.value === previous)) select.value = previous;
+      if (typed) typed.hidden = drives.length > 0;
+      if (typedInput) typedInput.disabled = drives.length > 0;
+      if (note) {
+        note.textContent = drives.length
+          ? "A drive on that computer. The folder is created there and named from the Name above."
+          : (body.detail || "That computer did not list its drives. Type the drive letter.");
+      }
+    })
+    .catch(() => {
+      if (typed) typed.hidden = false;
+      if (typedInput) typedInput.disabled = false;
+      if (note) note.textContent = "That computer did not list its drives. Type the drive letter.";
+    });
+}
+function applySmbMode(form) {
+  const folder = [...form.querySelectorAll("[name=destination]:checked")].some((input) => input.value === "smb");
+  const mode = form.querySelector("[name=smb_mode]:checked");
+  const chosen = mode ? mode.value : "existing";
+  form.querySelectorAll("[data-smb]").forEach((block) => {
+    const on = folder && block.dataset.smb === chosen;
+    block.hidden = !on;
+    block.querySelectorAll("input, select, textarea").forEach((input) => {
+      if (input.closest("[data-manual]") || input.closest("[data-drive-typed]")) return;
+      input.disabled = !on;
+    });
+  });
+  applyManualUser(form);
+  if (!form.querySelector("[data-smb=create]")?.hidden) loadDrives(form);
+}
+function applyManualUser(form) {
+  const pick = form.querySelector("[name=network_user]");
+  const manual = form.querySelector("[data-manual]");
+  if (!pick || !manual) return;
+  const creating = !form.querySelector("[data-smb=create]")?.hidden;
+  const show = creating && pick.value === "manual";
+  manual.hidden = !show;
+  manual.querySelectorAll("input").forEach((input) => { input.disabled = !show; });
+}
+document.querySelectorAll("[data-test-smb]").forEach((button) => {
+  button.addEventListener("click", () => {
+    const form = button.closest("form");
+    const result = button.parentElement && button.parentElement.querySelector("[data-smb-result]");
+    if (!form || !result) return;
+    const value = (name) => {
+      const input = [...form.querySelectorAll(`[name="${name}"]`)].find((item) => !item.disabled);
+      return input ? input.value : "";
+    };
+    const body = new URLSearchParams();
+    body.set("smb_host", value("smb_host"));
+    body.set("smb_path", value("smb_path"));
+    body.set("smb_username", value("smb_username"));
+    body.set("smb_password", value("smb_password"));
+    const match = (form.getAttribute("action") || "").match(/\/address-book\/(\d+)\//);
+    if (match) body.set("contact_id", match[1]);
+    result.hidden = false;
+    result.className = "note";
+    result.textContent = "Checking that folder...";
+    fetch("/address-book/test-smb", { method: "POST", body })
+      .then((response) => response.json())
+      .then((payload) => {
+        result.className = payload.ok ? "note" : "flash bad";
+        result.textContent = payload.detail || "That folder could not be opened.";
+      })
+      .catch(() => {
+        result.className = "flash bad";
+        result.textContent = "That folder could not be opened.";
+      });
+  });
+});
 document.querySelectorAll("form.person-form").forEach((form) => {
   applyDestination(form);
+  applySmbMode(form);
   form.querySelectorAll("[name=destination]").forEach((input) => {
-    input.addEventListener("change", () => applyDestination(form));
+    input.addEventListener("change", () => { applyDestination(form); applySmbMode(form); });
   });
+  form.querySelectorAll("[name=smb_mode]").forEach((input) => {
+    input.addEventListener("change", () => applySmbMode(form));
+  });
+  form.querySelector("[name=network_user]")?.addEventListener("change", () => {
+    applyManualUser(form);
+    const pick = form.querySelector("[name=network_user]");
+    const nameInput = form.querySelector("[name=full_name]");
+    const option = pick && pick.selectedOptions[0];
+    if (pick && nameInput && option && pick.value && pick.value !== "manual" && !nameInput.value.trim()) {
+      nameInput.value = option.textContent.split(" on ")[0].trim();
+    }
+    if (!form.querySelector("[data-smb=create]")?.hidden) loadDrives(form);
+  });
+  form.querySelector("[name=manual_host]")?.addEventListener("change", () => loadDrives(form));
 });
 const addPerson = document.getElementById("add-person");
 const emailStyle = document.getElementById("email-style");
@@ -249,7 +532,7 @@ if (addPerson && emailStyle) {
     } else if (domain) {
       fillHint.textContent = "@" + domain + " is added when you leave the ending off.";
     } else {
-      fillHint.textContent = "Choose an ending and a name pattern above, and this fills in as you type the name.";
+      fillHint.textContent = "Choose an ending and a name pattern under Settings, and this fills in as you type the name.";
     }
   }
   nameInput.addEventListener("input", fillAddress);
@@ -283,17 +566,16 @@ document.getElementById("people-none")?.addEventListener("click", () => {
 });
 document.getElementById("people-filter")?.addEventListener("input", (event) => {
   const query = event.target.value.trim().toLowerCase();
-  document.querySelectorAll(".person").forEach((row) => {
-    row.hidden = query && !row.dataset.find.toLowerCase().includes(query);
+  document.querySelectorAll(".address-people .person").forEach((row) => {
+    row.hidden = query && !(row.dataset.find || "").toLowerCase().includes(query);
   });
-  updatePeopleCount();
 });
 document.querySelectorAll(".person-pick").forEach((box) => box.addEventListener("change", updatePeopleCount));
 removeAll?.addEventListener("click", () => {
   const boxes = everyPerson().filter((box) => box.checked);
   if (!boxes.length || !removeForm || boxes.length !== everyPerson().length) return;
   const noun = boxes.length === 1 ? "this 1 person" : `all ${boxes.length} people`;
-  if (!confirm(`Remove ${noun} from the address book? This is the whole list, including anyone hidden by the search. Their scan folders stay on this PC.`)) return;
+  if (!confirm(`Remove ${noun} from the address book? This is the whole list, including anyone hidden by the search. A folder TraKoRi created for them is removed from that computer.`)) return;
   removeForm.replaceChildren();
   boxes.forEach((box) => {
     const input = document.createElement("input");
@@ -322,5 +604,32 @@ document.querySelectorAll(".person-edit-btn").forEach((button) => {
   });
 });
 updatePeopleCount();
+function showAddressTab(name) {
+  document.querySelectorAll("[data-segab] .seg").forEach((item) => {
+    item.classList.toggle("seg-on", item.getAttribute("data-atab") === name);
+  });
+  document.querySelectorAll("[data-apanel]").forEach((panel) => {
+    panel.classList.toggle("spanel-on", panel.getAttribute("data-apanel") === name);
+  });
+  const url = new URL(location.href);
+  if (name === "people") url.searchParams.delete("tab");
+  else url.searchParams.set("tab", name);
+  history.replaceState(null, "", url);
+}
+document.querySelectorAll("[data-segab] .seg").forEach((tab) => {
+  tab.addEventListener("click", () => showAddressTab(tab.getAttribute("data-atab")));
+});
+if (location.hash === "#add-person") showAddressTab("add");
+if (location.hash === "#email-style") showAddressTab("settings");
+if (location.hash === "#copier-send") showAddressTab("people");
+document.querySelectorAll("[data-toggle-secret]").forEach((button) => {
+  const input = button.parentElement?.querySelector("input");
+  if (!input) return;
+  button.addEventListener("click", () => {
+    const hidden = input.type === "password";
+    input.type = hidden ? "text" : "password";
+    button.textContent = hidden ? "Hide" : "Show";
+  });
+});
 </script>
 {% endblock %}

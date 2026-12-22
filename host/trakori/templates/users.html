@@ -11,7 +11,7 @@
     {% if groups_on %}
     <p>A user is a Windows account. One computer can have several users. Put a user in one or more groups. A group starts with no printers. Add one or more printers only when that group should have them.</p>
     {% else %}
-    <p>A user is a Windows account. One computer can have several users. Groups are off, so every shared printer is available on this network.</p>
+    <p>A user is a Windows account. One computer can have several users. Groups are off. Every computer on this network can use every shared printer. Turn groups on when a printer should go only to some people.</p>
     {% endif %}
   </div>
   {% if groups_on %}
@@ -33,7 +33,7 @@
     <h2 class="with-ico">{{ ico('user') }}Users</h2>
     <form method="post" action="/users/scan"><button class="btn" type="submit">{{ ico('search') }}Look for users</button></form>
   </div>
-  <p class="note">Look for users is a helper. It asks the computers on this network and says how many addresses answered and how many timed out. Windows usually refuses unless this PC is an administrator there, and a company or Microsoft 365 sign-in is not stored on that PC. Those accounts appear here when someone opens TraKoRi-Connect, including the domain, such as AzureAD\JohnSmith. A new name does not receive a printer until you add it to a group. A device with no accounts is left off the list. Administrator and Guest are skipped. A computer that is off stays here.</p>
+  <p class="note">Look for users asks each computer as the Windows account signed in on this PC. That account has to be an administrator on the other computer, or Windows will not share the list. A company or Microsoft 365 sign-in is not stored on that PC. Those accounts appear here when someone opens TraKoRi-Connect, including the domain, such as AzureAD\JohnSmith. A new name does not receive a printer until you add it to a group. A device with no accounts is left off the list. Administrator and Guest are skipped. A computer that is off stays here.</p>
   <form class="inline-form" method="post" action="/users/computers">
     <label>Windows user <input name="user" placeholder="alice" required></label>
     <label>Computer <input name="name" placeholder="FRONT-DESK" required></label>
@@ -112,7 +112,7 @@
       {% elif computer.accounts_seen %}
       <p class="note">No Windows accounts were listed. Administrator and Guest are skipped. The same account name on another computer is a different user.</p>
       {% else %}
-      <p class="note">This computer did not share its user list. Type the Windows account above. One computer can have several users.</p>
+      <p class="note">This computer did not share its user list. Look for users asks as the Windows account signed in on this PC, and that account must be an administrator there. You can also type the Windows account above. One computer can have several users.</p>
       {% endif %}
     </article>
     {% endfor %}
@@ -137,7 +137,7 @@
   {% if groups_on %}
   <p class="note">Groups are on. A Windows account only receives the printers in its groups. A new group has no users and no printers. Add the people first, then add each printer you want them to have.</p>
   {% else %}
-  <p class="note">Groups are off. Every shared printer is available to every Windows account on this network. You can set groups up now. They take effect when you turn groups on.</p>
+  <p class="note">Groups are off. Every computer on this network can use every shared printer. You can set groups up now. They take effect when you turn groups on.</p>
   {% endif %}
   <form class="inline-form" method="post" action="/users/groups">
     <label>New group <input name="name" placeholder="Front office" required></label>

@@ -21,24 +21,28 @@
   {% endif %}
   {% if job.status == "DONE" %}
   {% if job.candidates %}
-  <p>Found {{ job.candidates|length }} printer{{ "" if job.candidates|length == 1 else "s" }}. Tick the copiers to add.</p>
-  <form method="post" action="/discovery/add">
+  <p class="found-count">Found {{ job.candidates|length }} printer{{ "" if job.candidates|length == 1 else "s" }}. Tick the copiers to add.</p>
+  <form class="find-add" method="post" action="/discovery/add">
     <input type="hidden" name="job" value="{{ job_id }}">
-    <ul class="package-list">
+    <ul class="found-list">
       {% for item in job.candidates %}
       <li>
         <label>
           <input type="checkbox" name="pick" value="{{ item.id }}" {% if item.suggested %}checked{% endif %}>
-          <strong>{{ item.brand }} {{ item.model }}</strong>
-          <span>{{ item.ip_address }}</span>
+          <span class="found-name">
+            <strong>{{ item.brand }} {{ item.model }}</strong>
+            <span>{{ item.ip_address }}{% if item.was_removed %} · removed earlier{% endif %}</span>
+          </span>
         </label>
       </li>
       {% endfor %}
     </ul>
-    <button class="btn" type="submit">Add selected</button>
+    <div class="form-actions">
+      <button class="btn" type="submit">Add selected</button>
+    </div>
   </form>
   {% else %}
-  <p>No new copiers. The ones already on this host stay on <a href="/">Copiers</a>.</p>
+  <p>No new copiers. The ones already on this host stay on <a href="/copiers">Copiers</a>.</p>
   {% endif %}
   {% if job.already %}
   <p class="note">{{ job.already }} {{ "was" if job.already == 1 else "were" }} already on this host.</p>

@@ -276,9 +276,9 @@ def _toner_rows(samples: list[dict[str, Any]], supplies: dict[str, Any], today: 
         act = high <= _TONER_LEAD
         if act:
             text += " Ship it soon. The whole range is inside two weeks."
-        rows.append({"text": text, "act": act})
+        rows.append({"text": text, "act": act, "supply": key, "days": low})
     if not rows:
-        rows.append({"text": "No toner level yet.", "act": False})
+        rows.append({"text": "No toner level yet. Days left appear after the level has been falling for about two weeks.", "act": False})
     return rows
 
 
