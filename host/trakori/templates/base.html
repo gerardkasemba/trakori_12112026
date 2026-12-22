@@ -6,8 +6,8 @@
 <title>{% block title %}TraKoRi{% endblock %}</title>
 <link rel="icon" href="/static/trakori-app-icon.svg" type="image/svg+xml">
 {% block head %}{% endblock %}
-<link rel="stylesheet" href="/static/tailwind.css?v=10">
-<link rel="stylesheet" href="/static/widgets.css?v=10">
+<link rel="stylesheet" href="/static/tailwind.css?v=11">
+<link rel="stylesheet" href="/static/widgets.css?v=11">
 <script>document.documentElement.classList.add("js")</script>
 <script src="/static/htmx.min.js?v=71"></script>
 </head>
@@ -25,15 +25,15 @@
   </a>
 </div>
 {% else %}
-<div class="flex h-full">
-  <aside id="sidebar" class="sidebar fixed z-30 inset-y-0 left-0 w-64 flex flex-col -translate-x-full md:translate-x-0 transition-transform">
+<div class="flex min-h-screen items-stretch">
+  <aside id="sidebar" class="sidebar fixed z-30 inset-y-0 left-0 flex h-dvh w-64 flex-col overflow-y-auto -translate-x-full transition-transform md:static md:h-auto md:min-h-screen md:translate-x-0 md:overflow-visible">
     <div class="h-16 flex items-center justify-between gap-2.5 px-5" style="border-bottom:1px solid rgba(246,241,232,.10)">
       <a class="mark min-w-0" href="/">
         <img class="brand-logo" src="/static/trakori-logo-light-on-dark.svg" alt="TraKoRi">
       </a>
       <span class="text-[11px] leading-tight shrink-0" style="color:rgba(246,241,232,.6)">Office</span>
     </div>
-    <nav class="flex-1 px-3 py-4 space-y-1 text-sm overflow-y-auto">
+    <nav class="flex-1 px-3 py-4 space-y-1 text-sm md:flex-none">
       <a href="/" class="navlink w-full flex items-center gap-3 px-3 py-2 rounded-lg font-medium" {% if path == '/' %}aria-current="true"{% endif %}>
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
         Overview
@@ -113,7 +113,7 @@
   </aside>
   <div id="scrim" class="fixed inset-0 bg-black/40 z-20 hidden md:hidden"></div>
 
-  <div class="flex-1 flex flex-col min-w-0 md:ml-64">
+  <div class="flex min-w-0 flex-1 flex-col">
     <header class="h-16 flex items-center gap-3 px-4 sm:px-6 border-b border-line bg-surface sticky top-0 z-10">
       <button id="menuBtn" class="md:hidden p-2 -ml-2 rounded-lg text-muted hover:bg-raised" aria-label="Open menu" aria-expanded="false" aria-controls="sidebar">
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
@@ -139,7 +139,7 @@
       </div>
     </header>
 
-    <main class="flex-1 overflow-auto px-4 sm:px-6 py-6">
+    <main class="flex-1 px-4 sm:px-6 py-6">
 {% endif %}
 {% if signing_in %}<main class="px-4 py-6">{% elif guest %}<main class="w-full px-4 py-6 sm:px-6">{% endif %}
 {% if update_offer or license_banner %}<div class="message-banners">{% endif %}

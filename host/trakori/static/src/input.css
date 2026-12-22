@@ -33,7 +33,8 @@
   --side-logo: #a9c48f;
 }
 
-html, body { height: 100%; }
+html, body { height: auto; min-height: 100%; }
+.overflow-x-auto { overflow-y: clip; }
 body { background: var(--bg); color: var(--ink); font-family: "IBM Plex Sans", sans-serif; }
 h1, h2, h3, .font-display { font-family: "Sora", sans-serif; }
 #sidebar { background: var(--side-bg); }
