@@ -7,6 +7,7 @@ import { Logo } from "@/components/logo";
 const links = [
   { href: "/about", label: "About" },
   { href: "/pricing", label: "Pricing" },
+  { href: "/field", label: "Field Tool" },
   { href: "/office/login", label: "Office sign in" },
 ];
 

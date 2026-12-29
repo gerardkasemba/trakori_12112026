@@ -1,0 +1,50 @@
+TraKoRi Field Tool Agreement
+December 24, 2026
+
+1. Agreement
+
+This Agreement is between TraKoRi and the technician or business that installs or uses the TraKoRi Field Tool (the "Software"). By clicking "I agree", installing, or using the Software, you accept this Agreement. If you do not agree, do not install or use the Software.
+
+2. What the Field Tool is
+
+The Field Tool is a free program that runs on your own laptop. It connects to one copier on the local network, reads the address book and scan-to-email settings, and can save those settings to a file or write them to another copier of the same brand.
+
+The Field Tool is a different program from the TraKoRi office host. It does not install a Windows service, and it does not require a TraKoRi account.
+
+3. Your authority
+
+You may use the Field Tool only on copiers and networks you are authorized to service. You are responsible for getting the customer's permission before you read or write an address book or scan-to-email settings.
+
+4. What stays on this laptop
+
+In this free Field Tool, the browser, the program, and the copier stay on your side. Passwords you type stay on this laptop and are used only to talk to the copier. Nothing is uploaded to TraKoRi.
+
+The saved .trakori profile holds the address book and the scan-to-email settings. It does not hold passwords. The copier does not give passwords back, so you re-enter the SMTP password, and any folder password, when you push.
+
+Address-book names, email addresses, and folder destinations are customer information. Keep the profile file as carefully as you keep other customer records.
+
+5. License
+
+TraKoRi grants you a limited, non-exclusive, non-transferable license to install and use the Field Tool for copier service work. The Software is licensed, not sold. TraKoRi keeps all rights not expressly granted to you.
+
+You may not reverse engineer the Software except where the law allows it, and you may not use it to access a copier or network without authorization.
+
+6. No warranty
+
+THE SOFTWARE IS PROVIDED "AS IS". TO THE FULLEST EXTENT ALLOWED BY LAW, TRAKORI DISCLAIMS ALL WARRANTIES, EXPRESS OR IMPLIED, INCLUDING MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, AND NON-INFRINGEMENT. TRAKORI DOES NOT WARRANT THAT THE SOFTWARE WILL WORK WITH EVERY COPIER, FIRMWARE, OR NETWORK, OR THAT A PUSH WILL SUCCEED ON EVERY DEVICE.
+
+Always verify after a push. Send a test scan from the copier before you leave.
+
+7. Limitation of liability
+
+TO THE FULLEST EXTENT ALLOWED BY LAW, TRAKORI WILL NOT BE LIABLE FOR INDIRECT, INCIDENTAL, SPECIAL, CONSEQUENTIAL, OR PUNITIVE DAMAGES, OR FOR LOST PROFITS, DATA, OR BUSINESS, EVEN IF TOLD THEY WERE POSSIBLE. TRAKORI'S TOTAL LIABILITY FOR ALL CLAIMS RELATED TO THE FIELD TOOL WILL NOT EXCEED US $100.
+
+8. Dealer accounts
+
+A TraKoRi dealer account is a separate paid service. This Agreement covers the free Field Tool only.
+
+9. General
+
+This Agreement is the whole agreement for the free Field Tool. If a court finds part of it unenforceable, the rest stays in force.
+
+Contact: support@trakori.com

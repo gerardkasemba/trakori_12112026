@@ -186,6 +186,7 @@ SECRET_KEYS = frozenset({
     "copier_admin_password",
     "scan_account_password",
     "scan_smtp_password",
+    "resend_smtp_password",
     "host_lock_secret",
     "m365_secret",
     "gmail_secret",

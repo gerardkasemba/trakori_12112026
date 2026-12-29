@@ -278,6 +278,15 @@ function NavIcon({ href }: { href: string }) {
       </svg>
     );
   }
+  if (href === "/admin/site") {
+    return (
+      <svg {...props}>
+        <rect x="3" y="4" width="18" height="16" rx="2" />
+        <path d="M3 9h18" />
+        <path d="M8 13h8M8 16h5" />
+      </svg>
+    );
+  }
   if (href === "/admin/settings") {
     return (
       <svg {...props}>

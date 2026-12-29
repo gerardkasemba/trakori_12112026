@@ -4,15 +4,26 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Logo } from "@/components/logo";
 
-const links = [
+const officeLinks = [
   { href: "#what", label: "Product" },
   { href: "#scanning", label: "Scanning" },
   { href: "#office", label: "For offices" },
+  { href: "#field", label: "For technicians" },
   { href: "#dealers", label: "For dealers" },
 ];
 
-export function HomeHeader() {
+const fieldLinks = [
+  { href: "#what", label: "What it does" },
+  { href: "#how", label: "How it works" },
+  { href: "#brands", label: "Brands" },
+  { href: "#download", label: "Download" },
+];
+
+export function HomeHeader({ variant = "office" }: { variant?: "office" | "field" }) {
   const [open, setOpen] = useState(false);
+  const links = variant === "field" ? fieldLinks : officeLinks;
+  const actionHref = variant === "field" ? "#download" : "/login";
+  const actionLabel = variant === "field" ? "Download" : "Dealer sign in";
 
   useEffect(() => {
     document.body.style.overflow = open ? "hidden" : "";
@@ -43,9 +54,15 @@ export function HomeHeader() {
           ))}
         </nav>
         <div className="ml-auto flex items-center gap-3">
-          <Link href="/login" className="inline-flex items-center rounded-lg bg-olive px-3.5 py-2 text-sm font-semibold text-white hover:bg-olive-dark">
-            Dealer sign in
-          </Link>
+          {variant === "field" ? (
+            <a href={actionHref} className="inline-flex items-center rounded-lg bg-olive px-3.5 py-2 text-sm font-semibold text-white hover:bg-olive-dark">
+              {actionLabel}
+            </a>
+          ) : (
+            <Link href={actionHref} className="inline-flex items-center rounded-lg bg-olive px-3.5 py-2 text-sm font-semibold text-white hover:bg-olive-dark">
+              {actionLabel}
+            </Link>
+          )}
           <button
             type="button"
             className="inline-flex size-10 items-center justify-center rounded-lg border border-line bg-card md:hidden"
@@ -89,9 +106,15 @@ export function HomeHeader() {
                   {link.label}
                 </a>
               ))}
-              <Link href="/login" className="btn btn-primary mt-2" onClick={() => setOpen(false)}>
-                Dealer sign in
-              </Link>
+              {variant === "field" ? (
+                <a href={actionHref} className="btn btn-primary mt-2" onClick={() => setOpen(false)}>
+                  {actionLabel}
+                </a>
+              ) : (
+                <Link href={actionHref} className="btn btn-primary mt-2" onClick={() => setOpen(false)}>
+                  {actionLabel}
+                </Link>
+              )}
             </div>
           </nav>
         </div>

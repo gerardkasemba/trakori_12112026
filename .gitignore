@@ -23,6 +23,9 @@ web/*.tsbuildinfo
 *.exe
 host/website/
 web/public/downloads/
+# Next.js download routes live in folders named after the installer files
+!web/src/app/downloads/*.exe/
+!web/src/app/downloads/*.exe/**
 
 # Secrets
 .env

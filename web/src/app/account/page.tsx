@@ -8,11 +8,11 @@ import { money } from "@/lib/plan-change";
 import { senderView, tenantFromOffice } from "@/lib/scan-send";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { privateMetadata } from "@/lib/seo";
-import { checkScanDomain, removeScanDomain, startScanDomain } from "./scan-actions";
+import { checkScanDomain, checkScanFrom, removeScanDomain, saveScanFrom, saveScanName, startScanDomain } from "./scan-actions";
 
 export const metadata: Metadata = privateMetadata("Your plan", "/account");
 
-export default async function AccountPage({ searchParams }: { searchParams: Promise<{ paid?: string; billing?: string; scan?: string }> }) {
+export default async function AccountPage({ searchParams }: { searchParams: Promise<{ paid?: string; billing?: string; scan?: string; address?: string; name?: string; display?: string }> }) {
   const query = await searchParams;
   const session = await getSession();
   if (!session) redirect("/office/login?next=/account");
@@ -70,6 +70,10 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
         {query.scan === "checked" ? <p role="status" className="rounded-lg border border-line bg-soft px-4 py-3 text-sm">TraKoRi checked the DNS records.</p> : null}
         {query.scan === "removed" ? <p role="status" className="rounded-lg border border-line bg-soft px-4 py-3 text-sm">This office is sending from the TraKoRi address again.</p> : null}
         {query.scan === "0" ? <p className="rounded-lg border border-bad/30 bg-bad/5 px-4 py-3 text-sm text-bad">The sending domain could not be updated. An admin may still need to set up Resend.</p> : null}
+        {query.scan === "from" ? <p role="status" className="rounded-lg border border-good/30 bg-good/5 px-4 py-3 text-sm text-good">This office is sending from the TraKoRi address below.</p> : null}
+        {query.scan === "from0" ? <p className="rounded-lg border border-bad/30 bg-bad/5 px-4 py-3 text-sm text-bad">That TraKoRi address could not be saved. Enter only the name before @, using letters, numbers, dots, or hyphens, and pick a name another office is not using.</p> : null}
+        {query.scan === "free" ? <p role="status" className="rounded-lg border border-good/30 bg-good/5 px-4 py-3 text-sm text-good">{query.address || "That TraKoRi address"} is available.</p> : null}
+        {query.scan === "taken" ? <p className="rounded-lg border border-bad/30 bg-bad/5 px-4 py-3 text-sm text-bad">Another office already uses {query.address || "that TraKoRi address"}. Choose a different name.</p> : null}
         <section className="card p-6 text-sm">
           <h2 className="text-lg font-semibold">Plan</h2>
           {subscription ? (
@@ -103,8 +107,32 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
         </section>
         <section className="card p-6">
           <h2 className="text-lg font-semibold">Scan email</h2>
-          <p className="mt-2 text-sm text-muted">Closed relay saves the scan on the office PC and emails it. Until this office verifies its own domain, the email comes from {sender?.managedAddress || "the TraKoRi address"} with this office name.</p>
+          <p className="mt-2 text-sm text-muted">Closed relay saves the scan on the office PC and emails it. Until this office verifies its own domain, the email comes from {sender?.managedAddress || "the TraKoRi address"}. Recipients see the From name.</p>
           {sender ? <p className="mt-2 text-sm">Now sending as {sender.fromDisplay} &lt;{sender.fromAddress}&gt;. {sender.sendMode === "native" ? "This office domain is verified." : "This office is using the TraKoRi address."}</p> : <p className="mt-2 text-sm text-muted">Scan sending appears here after Resend is in the database.</p>}
+          {sender?.sendMode !== "native" ? (
+            <form action={saveScanFrom} className="mt-4 grid max-w-xl gap-3">
+              <label className="text-sm">From name
+                <input name="from_display" defaultValue={query.display || sender?.fromDisplay || ""} placeholder="Office name" autoComplete="organization" className="input mt-1" />
+              </label>
+              <label className="text-sm">TraKoRi address
+                <span className="mt-1 flex items-center gap-2">
+                  <input name="managed_from" defaultValue={query.name || sender?.managedFrom || sender?.defaultManagedFrom || "scan"} placeholder={sender?.defaultManagedFrom || "scan"} autoComplete="off" spellCheck={false} className="input" />
+                  <span className="whitespace-nowrap">@{sender?.managedDomain || "trakori.com"}</span>
+                </span>
+              </label>
+              <div className="flex flex-wrap gap-2">
+                <button type="submit" formAction={checkScanFrom} className="btn btn-secondary">Check this address</button>
+                <button type="submit" className="btn btn-primary">Save this address</button>
+              </div>
+            </form>
+          ) : (
+            <form action={saveScanName} className="mt-4 grid max-w-xl gap-3">
+              <label className="text-sm">From name
+                <input name="from_display" defaultValue={sender?.fromDisplay || ""} placeholder="Office name" autoComplete="organization" className="input mt-1" />
+              </label>
+              <button type="submit" className="btn btn-primary w-fit">Save From name</button>
+            </form>
+          )}
           <form action={startScanDomain} className="mt-4 grid max-w-xl gap-3">
             <label className="text-sm">Office domain<input name="domain" defaultValue={sender?.pendingDomain || sender?.domain || ""} placeholder="smithdental.com" className="input mt-1" required /></label>
             <button type="submit" className="btn btn-primary w-fit">Use this domain</button>

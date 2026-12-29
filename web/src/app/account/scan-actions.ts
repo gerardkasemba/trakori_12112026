@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/dealer";
-import { checkOfficeDomain, removeOfficeDomain, startOfficeDomain, tenantFromOffice } from "@/lib/scan-send";
+import { checkManagedFrom, checkOfficeDomain, removeOfficeDomain, saveFromDisplay, saveManagedFrom, startOfficeDomain, tenantFromOffice } from "@/lib/scan-send";
 
 async function officeTenant() {
   const session = await getSession();
@@ -44,4 +44,46 @@ export async function removeScanDomain(): Promise<void> {
   }
   revalidatePath("/account");
   redirect("/account?scan=removed");
+}
+
+function scanFormQuery(form: FormData): string {
+  const name = encodeURIComponent(String(form.get("managed_from") ?? ""));
+  const display = encodeURIComponent(String(form.get("from_display") ?? ""));
+  return `&name=${name}&display=${display}`;
+}
+
+export async function saveScanFrom(form: FormData): Promise<void> {
+  const tenant = await officeTenant();
+  try {
+    const display = String(form.get("from_display") ?? "").trim();
+    if (display) await saveFromDisplay(tenant, display);
+    await saveManagedFrom(tenant, String(form.get("managed_from") ?? ""), display);
+  } catch {
+    redirect(`/account?scan=from0${scanFormQuery(form)}`);
+  }
+  revalidatePath("/account");
+  redirect("/account?scan=from");
+}
+
+export async function saveScanName(form: FormData): Promise<void> {
+  const tenant = await officeTenant();
+  try {
+    await saveFromDisplay(tenant, String(form.get("from_display") ?? ""));
+  } catch {
+    redirect("/account?scan=from0");
+  }
+  revalidatePath("/account");
+  redirect("/account?scan=from");
+}
+
+export async function checkScanFrom(form: FormData): Promise<void> {
+  const tenant = await officeTenant();
+  let checked: { available: boolean; address: string };
+  try {
+    checked = await checkManagedFrom(tenant, String(form.get("managed_from") ?? ""));
+  } catch {
+    redirect(`/account?scan=from0${scanFormQuery(form)}`);
+  }
+  revalidatePath("/account");
+  redirect(`/account?scan=${checked.available ? "free" : "taken"}&address=${encodeURIComponent(checked.address)}${scanFormQuery(form)}`);
 }

@@ -71,10 +71,56 @@ def launch_kind(argv: list[str] | None = None, *, frozen: bool | None = None) ->
         return "tray"
     if "--window" in args:
         return "window"
+    if "--field" in args:
+        return "field"
     is_frozen = getattr(sys, "frozen", False) if frozen is None else frozen
     if is_frozen:
         return "open"
     return "server"
+
+
+def _field_data_dir() -> None:
+    """Keep Field Tool files apart from an office host on the same computer."""
+    if os.environ.get("TRAKORI_DATA_DIR"):
+        return
+    if sys.platform == "win32":
+        root = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "TraKoRi Field"
+    elif sys.platform == "darwin":
+        root = Path.home() / "Library" / "Application Support" / "TraKoRi Field"
+    else:
+        root = Path(os.environ.get("XDG_DATA_HOME", str(Path.home() / ".local" / "share"))) / "trakori-field"
+    os.environ["TRAKORI_DATA_DIR"] = str(root)
+
+
+def _run_field() -> None:
+    import time
+    import webbrowser
+
+    import uvicorn
+
+    from .fieldweb import create_app, field_port
+
+    _field_data_dir()
+    _configure_logging()
+    port = field_port()
+    url = f"http://127.0.0.1:{port}/"
+    if port != 8080:
+        logging.getLogger("trakori").info("Port 8080 is already in use. The Field Tool is opening on %s", url)
+    app = create_app()
+    if not show_window():
+        uvicorn.run(app, host="127.0.0.1", port=port, log_level="info")
+        return
+    server = threading.Thread(
+        target=lambda: uvicorn.run(app, host="127.0.0.1", port=port, log_level="info"),
+        daemon=True,
+    )
+    server.start()
+    time.sleep(0.6)
+    try:
+        webbrowser.open(url)
+    except Exception:
+        logging.getLogger("trakori").info("Open %s in a browser.", url)
+    server.join()
 
 
 def main() -> None:
@@ -91,6 +137,9 @@ def main() -> None:
     if kind == "service":
         from .winservice import run
         raise SystemExit(run())
+    if kind == "field":
+        _run_field()
+        return
     _configure_logging()
     from .window import agent_window, claim_agent, reveal_running_agent
     if kind == "window":

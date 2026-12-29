@@ -1,0 +1,1347 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<title>TraKoRi Field Tool</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<link rel="icon" href="/static/trakori-app-icon.svg" type="image/svg+xml"/>
+<style>
+  @font-face { font-family: "Sora"; src: url("/static/fonts/sora-latin-500-normal.woff2") format("woff2"); font-weight: 500; font-display: swap; }
+  @font-face { font-family: "Sora"; src: url("/static/fonts/sora-latin-600-normal.woff2") format("woff2"); font-weight: 600; font-display: swap; }
+  @font-face { font-family: "Sora"; src: url("/static/fonts/sora-latin-700-normal.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+  @font-face { font-family: "IBM Plex Sans"; src: url("/static/fonts/ibm-plex-sans-latin-400-normal.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+  @font-face { font-family: "IBM Plex Sans"; src: url("/static/fonts/ibm-plex-sans-latin-500-normal.woff2") format("woff2"); font-weight: 500; font-display: swap; }
+  @font-face { font-family: "IBM Plex Sans"; src: url("/static/fonts/ibm-plex-sans-latin-600-normal.woff2") format("woff2"); font-weight: 600; font-display: swap; }
+  :root { color-scheme: light;
+    --bg:#f3efe6; --surface:#fffdf8; --surface-2:#efe8da; --ink:#1c2430; --muted:#6f6a5d; --line:#e3dccf;
+    --accent:#3d5a2c; --accent-dark:#2e4521; --accent-ink:#ffffff; --accent-soft:#e7ecdd;
+    --good:#1f7a45; --good-bg:#e4f0e8; --warn:#8f5e12; --warn-bg:#f3e8cf; --bad:#b42318; --bad-bg:#f6e0dd; --online:#7dcea0;
+    --side-bg:#1c2430; --side-text:#f6f1e8; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font-family: "IBM Plex Sans", sans-serif; }
+  h1, h2, .font-display { font-family: "Sora", sans-serif; }
+  .shell { display: flex; min-height: 100vh; align-items: stretch; }
+  .sidebar { position: fixed; inset: 0 auto 0 0; z-index: 30; width: 16rem; background: var(--side-bg); color: var(--side-text); display: flex; flex-direction: column; }
+  .side-brand { height: 4rem; display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; padding: 0 1.15rem; border-bottom: 1px solid rgba(246,241,232,.10); }
+  .side-brand img { height: 1.7rem; width: auto; display: block; }
+  .side-brand span { font-size: 11px; color: rgba(246,241,232,.6); }
+  .side-nav { flex: 1; padding: 1rem 0.75rem; display: grid; align-content: start; gap: 0.25rem; }
+  .side-nav button { width: 100%; text-align: left; border: 0; background: transparent; color: rgba(246,241,232,.78); border-radius: 0.55rem; padding: 0.6rem 0.75rem; font-size: 0.9rem; font-weight: 600; display: flex; align-items: center; gap: 0.65rem; }
+  .side-nav button:hover, .side-nav button.on { background: rgba(246,241,232,.08); color: var(--side-text); }
+  .ico { width: 1.05rem; height: 1.05rem; flex: none; display: block; }
+  .side-nav .ico { width: 1.15rem; height: 1.15rem; }
+  .side-foot { padding: 0.9rem 1.15rem 1.15rem; border-top: 1px solid rgba(246,241,232,.10); font-size: 0.75rem; color: rgba(246,241,232,.6); }
+  .workspace { min-width: 0; flex: 1; margin-left: 16rem; display: flex; flex-direction: column; min-height: 100vh; }
+  .wrap { max-width: 68rem; margin: 0 auto; padding-left: 1.75rem; padding-right: 1.75rem; width: 100%; }
+  header { border-bottom: 1px solid var(--line); background: rgba(255,253,248,.94); backdrop-filter: blur(10px); position: sticky; top: 0; z-index: 20; }
+  .bar { min-height: 4rem; padding: 0.85rem 0; display: flex; align-items: center; gap: 1rem 1.25rem; flex-wrap: wrap; }
+  .brand { display: none; align-items: center; gap: 0.9rem; min-width: 0; }
+  .logo { height: 2.15rem; width: auto; max-width: 100%; display: block; object-fit: contain; }
+  .live { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 11px; color: var(--muted); white-space: nowrap; }
+  .dot { width: 0.4rem; height: 0.4rem; border-radius: 999px; background: var(--online); flex: none; }
+  .bar-actions { margin-left: auto; display: flex; align-items: center; gap: 1.15rem; font-size: 0.875rem; flex-wrap: wrap; }
+  main.wrap { padding-top: 2.4rem; padding-bottom: 3.5rem; }
+  .hero { margin: 0 0 1.75rem; }
+  .nav-toggle { display: none; border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 0.6rem; padding: 0.45rem 0.75rem; font-size: 0.82rem; font-weight: 600; }
+  .chips { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+  .chip { display: inline-flex; align-items: center; gap: 0.45rem; border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 0.28rem 0.75rem 0.28rem 0.28rem; font-size: 0.82rem; font-weight: 600; }
+  .chip-mark { width: 1.45rem; height: 1.45rem; border-radius: 999px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); font-size: 0.72rem; font-family: "Sora", sans-serif; }
+  .page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; margin-bottom: 1.15rem; }
+  .page-head .page-lead { margin-bottom: 0; }
+  .tabs { display: inline-flex; flex-wrap: wrap; gap: 0.2rem; margin-bottom: 1rem; padding: 0.2rem; background: var(--surface-2); border: 1px solid var(--line); border-radius: 0.7rem; }
+  .tabs button { border: 0; background: transparent; color: var(--ink); border-radius: 0.5rem; padding: 0.4rem 0.8rem; font-size: 0.82rem; font-weight: 600; }
+  .tabs button.on { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgba(28,36,48,.08); }
+  .toolbar { display: flex; align-items: center; gap: 0.65rem; flex-wrap: wrap; margin-bottom: 0.85rem; }
+  .search-wrap { position: relative; flex: 1; min-width: 12rem; }
+  .search-wrap .ico { position: absolute; left: 0.7rem; top: 50%; transform: translateY(-50%); color: var(--muted); }
+  .search-wrap .search { margin: 0; padding-left: 2.15rem; }
+  .bulk { display: flex; align-items: center; gap: 0.65rem; }
+  .icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 2rem; height: 2rem; border: 0; background: transparent; color: var(--muted); border-radius: 0.45rem; }
+  .icon-btn:hover { background: var(--surface-2); color: var(--ink); }
+  .icon-btn.bad:hover { background: var(--bad-bg); color: var(--bad); }
+  .people { border: 1px solid var(--line); border-radius: 0.85rem; overflow: hidden; }
+  .copier-bar { display: flex; align-items: center; justify-content: space-between; gap: 0.85rem; flex-wrap: wrap; margin-top: 1.1rem; padding-top: 1.1rem; border-top: 1px solid var(--line); }
+  .smtp-more { margin-top: 0.9rem; border: 1px solid var(--line); border-radius: 0.75rem; }
+  .smtp-more summary { cursor: pointer; padding: 0.75rem 0.9rem; font-size: 0.85rem; font-weight: 600; }
+  .smtp-more .smtp-more-body { padding: 0 0.9rem 0.9rem; }
+  .person { display: grid; gap: 0.55rem; padding: 0.8rem 0.9rem; border-top: 1px solid var(--line); }
+  .person:first-child { border-top: 0; }
+  .person-row { display: flex; gap: 0.7rem; align-items: center; }
+  .person-form { display: grid; gap: 0.7rem; padding: 0.8rem; border: 1px solid var(--line); border-radius: 0.85rem; background: var(--surface-2); }
+  .smtp-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
+  .closed-block { border: 1px solid var(--line); border-radius: 0.85rem; padding: 0.95rem 1rem; margin-top: 0.9rem; }
+  .closed-block h3 { margin: 0 0 0.3rem; font-size: 0.92rem; }
+  .closed-block .page-lead { margin-bottom: 0.75rem; }
+  .secret-row { display: flex; gap: 0.5rem; align-items: center; }
+  .secret-row .fld { flex: 1; }
+  .dns-list { margin: 0.4rem 0 0; padding-left: 1.1rem; font-size: 0.82rem; }
+  .hero-copy { background: var(--surface); border: 1px solid var(--line); border-radius: 1.25rem; padding: 1.7rem 1.8rem; }
+  .notice { border: 1px solid var(--line); background: var(--accent-soft); border-radius: 1rem; padding: 1rem 1.15rem; margin: 0 0 1.15rem; }
+  .notice h2 { margin: 0 0 0.35rem; font-size: 1rem; }
+  .notice p { margin: 0; color: var(--ink); line-height: 1.5; white-space: pre-wrap; }
+  .notice + .notice { margin-top: 0.75rem; }
+  .eyebrow { margin: 0 0 .45rem; font-size: 11px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); }
+  h1 { margin: 0; font-size: 1.85rem; line-height: 1.15; }
+  .lead { color: var(--muted); margin: 0.55rem 0 0; line-height: 1.5; }
+  .trust { margin: 0.9rem 0 0; color: var(--muted); font-size: 0.82rem; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 1.15rem; padding: 1.55rem 1.6rem; margin-bottom: 1.25rem; box-shadow: 0 10px 30px rgba(28,36,48,.04); }
+  h2 { margin: 0; font-size: 1.02rem; }
+  .page-title { margin: 0 0 0.35rem; font-size: 1.55rem; }
+  .page-lead { color: var(--muted); margin: 0 0 1.25rem; line-height: 1.5; }
+  .grid2 { display: grid; grid-template-columns: 1fr auto; gap: 0.75rem; margin-bottom: 0.75rem; }
+  .gridpush { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
+  label.flbl, .flbl { display: block; font-size: 0.8rem; color: var(--muted); margin-bottom: 0.25rem; }
+  .fld { width: 100%; background: var(--surface); border: 1px solid var(--line); border-radius: 0.6rem; padding: 0.58rem 0.8rem; font: inherit; font-size: 0.875rem; color: var(--ink); }
+  .fld::placeholder { color: var(--muted); }
+  button { font: inherit; cursor: pointer; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem; border-radius: 0.6rem; padding: 0.58rem 1rem; font-size: 0.875rem; font-weight: 600; border: 1px solid transparent; }
+  .btn-accent { background: var(--accent); color: var(--accent-ink); }
+  .btn-accent:hover { background: var(--accent-dark); }
+  .btn-accent:disabled { opacity: .45; cursor: not-allowed; }
+  .btn-quiet { background: var(--surface-2); color: var(--ink); border-color: var(--line); }
+  .btn-quiet:hover { border-color: var(--accent); }
+  .linkish { background: none; border: 0; color: var(--muted); padding: 0; }
+  .linkish:hover { color: var(--ink); }
+  .dealer { color: var(--accent); font-weight: 600; text-decoration: none; white-space: nowrap; }
+  .hide { display: none !important; }
+  .strip { display: flex; align-items: center; gap: 0.75rem; border: 1px solid var(--line); background: var(--surface-2); border-radius: 0.85rem; padding: 0.8rem 1rem; }
+  .pill { display: inline-flex; align-items: center; gap: 0.35rem; border-radius: 999px; background: var(--good-bg); color: var(--good); padding: 0.15rem 0.6rem; font-size: 11px; font-weight: 600; }
+  .panel-title { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem; font-size: 0.875rem; font-weight: 600; }
+  .search { width: 100%; background: var(--surface-2); border: 1px solid var(--line); border-radius: 0.6rem; padding: 0.45rem 0.8rem; font: inherit; font-size: 0.875rem; margin-bottom: 0.5rem; }
+  .who { width: 1.75rem; height: 1.75rem; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--line); display: grid; place-items: center; font-size: 11px; font-weight: 600; flex: none; }
+  .muted { color: var(--muted); }
+  .small { font-size: 0.75rem; }
+  .actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+  .target { margin-top: 1.25rem; padding-top: 1.25rem; border-top: 1px solid var(--line); }
+  .check { display: flex; gap: 0.6rem; align-items: flex-start; margin-top: 0.7rem; font-size: 0.875rem; }
+  .found { margin-top: 0.75rem; display: grid; gap: 0.4rem; }
+  .found button { text-align: left; }
+  .error { margin-top: 0.75rem; background: var(--bad-bg); color: var(--bad); border-radius: 0.6rem; padding: 0.6rem 0.75rem; font-size: 0.875rem; }
+  .ok { margin-top: 0.75rem; background: var(--good-bg); color: var(--good); border-radius: 0.6rem; padding: 0.6rem 0.75rem; font-size: 0.875rem; }
+  .funnel { margin-top: 1rem; border-radius: 1.15rem; padding: 1.05rem 1.15rem; display: flex; gap: 0.85rem; align-items: flex-start; background: var(--accent-soft); border: 1px solid var(--line); font-size: 0.875rem; }
+  .funnel img { height: 1.6rem; width: auto; object-fit: contain; }
+  .more { margin-top: 0.95rem; }
+  .more .linkish { font-size: 0.82rem; }
+  .scrim { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.4); z-index: 25; }
+  .save-box { position: fixed; inset: 0; z-index: 35; display: grid; place-items: center; padding: 1.25rem; background: rgba(28,36,48,.35); }
+  .save-card { width: min(26rem, 100%); background: var(--surface); border: 1px solid var(--line); border-radius: 1.1rem; padding: 1.35rem 1.4rem 1.4rem; box-shadow: 0 18px 50px rgba(28,36,48,.12); }
+  .save-card h2 { margin-bottom: 0.35rem; }
+  .save-card .actions { margin-top: 1rem; }
+  #toast { position: fixed; bottom: 1.25rem; left: 50%; transform: translateX(-50%) translateY(4rem); opacity: 0; transition: all .2s; background: var(--ink); color: var(--bg); padding: 0.6rem 1rem; border-radius: 0.5rem; font-size: 0.875rem; font-weight: 500; z-index: 40; }
+  #toast.show { transform: translateX(-50%) translateY(0); opacity: 1; }
+  .gate { min-height: 100vh; display: grid; place-items: center; padding: 2rem 1.5rem; }
+  .gate-card { width: min(46rem, 100%); background: var(--surface); border: 1px solid var(--line); border-radius: 1.35rem; overflow: hidden; box-shadow: 0 18px 50px rgba(28,36,48,.08); }
+  .gate-art { background: #efe8da; }
+  .gate-art img { width: 100%; height: auto; object-fit: contain; display: block; }
+  .gate-body { padding: 1.6rem 1.7rem 1.7rem; }
+  .agree-box { margin-top: 1rem; max-height: 14rem; overflow: auto; border: 1px solid var(--line); border-radius: 0.85rem; background: var(--surface-2); padding: 0.9rem 1rem; white-space: pre-wrap; font-size: 0.8rem; line-height: 1.45; color: var(--ink); }
+  footer { padding: 0.4rem 0 2.4rem; color: var(--muted); font-size: 0.8rem; }
+  footer .wrap { display: flex; align-items: center; gap: 0.7rem; }
+  footer img { height: 1.35rem; width: auto; object-fit: contain; }
+  @media (max-width: 860px) {
+    .sidebar { transform: translateX(-100%); transition: transform .2s; }
+    .shell.nav-open .sidebar { transform: none; }
+    .shell.nav-open .scrim { display: block; }
+    .workspace { margin-left: 0; }
+    .brand { display: flex; flex: 1 1 auto; }
+    .wrap { padding-left: 1.15rem; padding-right: 1.15rem; }
+    .bar { min-height: 0; padding: 0.95rem 0 1.05rem; }
+    .nav-toggle { display: inline-flex; }
+    .bar-actions { display: none; width: 100%; margin-left: 0; }
+    .bar.open .bar-actions { display: flex; }
+    main.wrap { padding-top: 1.8rem; }
+    .smtp-grid, .grid2, .gridpush { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 640px) {
+    .bar { align-items: flex-start; }
+    .live { white-space: normal; }
+    .bar-actions { justify-content: flex-start; gap: 0.85rem 1.1rem; }
+    h1 { font-size: 1.5rem; }
+    .hero-copy, .card { padding: 1.25rem 1.2rem; }
+  }
+</style>
+</head>
+<body>
+<div id="gate" class="gate {{GATE_HIDE}}">
+  <div class="gate-card">
+    <div class="gate-art"><img src="/static/field-hero.jpg" alt=""/></div>
+    <div class="gate-body">
+      <img class="logo" src="/static/trakori-logo.svg" alt="TraKoRi"/>
+      <p class="eyebrow" style="margin-top:1rem">Field Tool agreement</p>
+      <h1>Agree before you connect</h1>
+      <p class="lead">Read this agreement. The Field Tool stays closed until you accept it.</p>
+      <div class="agree-box" id="agreementText">{{AGREEMENT}}</div>
+      <label class="check"><input id="agreeCheck" type="checkbox"/> <span>I have read and agree to the TraKoRi Field Tool agreement.</span></label>
+      <button class="btn btn-accent" id="agreeBtn" type="button" disabled style="margin-top:1rem">I agree</button>
+      <div id="agreeError" class="error hide"></div>
+    </div>
+  </div>
+</div>
+
+<div id="app" class="{{APP_HIDE}}">
+<div class="shell" id="shell">
+  <aside class="sidebar" id="sidebar">
+    <div class="side-brand">
+      <img src="/static/trakori-logo-light-on-dark.svg" alt="TraKoRi"/>
+      <span>Field</span>
+    </div>
+    <nav class="side-nav">
+      <button type="button" data-page="home" class="on"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg#page"/></svg>Overview</button>
+      <button type="button" data-page="book"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg#book"/></svg>Address book</button>
+      <button type="button" data-page="smtp"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg#mail"/></svg>Scan to email</button>
+      <button type="button" data-page="find"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg#search"/></svg>Find copiers</button>
+    </nav>
+    <div class="side-foot">Local on this laptop</div>
+  </aside>
+  <div class="scrim" id="scrim"></div>
+  <div class="workspace">
+    <header>
+      <div class="wrap bar">
+        <button class="nav-toggle" id="navToggle" type="button" aria-expanded="false" aria-controls="sidebar">Menu</button>
+        <div class="brand">
+          <img class="logo" src="/static/trakori-logo.svg" alt="TraKoRi"/>
+          <span class="live"><span class="dot"></span>Field Tool · running on this PC</span>
+        </div>
+        <div class="bar-actions" id="barActions">
+          <button class="linkish" id="openBtn" type="button">Open profile</button>
+          <input id="openFile" type="file" accept=".trakori,application/json" hidden/>
+          <button class="linkish" id="saveBtn" type="button">Save to file</button>
+          <a class="dealer" href="{{DEALER_URL}}">Connect a dealer account →</a>
+        </div>
+      </div>
+    </header>
+
+    <main class="wrap">
+      <section id="page-home">
+        <div id="fieldNotices" class="hide"></div>
+        <div class="hero">
+          <div class="hero-copy">
+            <p class="eyebrow">Free standalone tool</p>
+            <h1>Move a copier's address book &amp; scan-to-email</h1>
+            <p class="lead">Build or edit the address book and scan-to-email on this laptop. Find a copier when you need to pull or send. This stays on this computer. No account is needed.</p>
+            <p class="trust">Passwords you type stay on this laptop. Nothing is uploaded.</p>
+          </div>
+        </div>
+        <section class="card">
+          <div class="eyebrow">Fully supported machines</div>
+          <div class="chips">{{BRANDS}}</div>
+          <p class="small muted" style="margin:0.8rem 0 0">The Field Tool pulls and pushes the address book and scan-to-email on these brands. A network folder is written to Kyocera, Canon, Ricoh, HP, Xerox, and Lexmark. One Touch keys are written on a Kyocera.</p>
+        </section>
+        <div class="funnel">
+          <img src="/static/trakori-app-icon.svg" alt=""/>
+          <div>
+            <span style="font-weight:500">Doing this a lot?</span>
+            <span class="muted"> A TraKoRi dealer account saves every office's profile automatically, lets your whole team push with one click, and remembers each client for next time.</span>
+            <a class="dealer" href="{{DEALER_URL}}">See dealer accounts →</a>
+          </div>
+        </div>
+      </section>
+
+      <section id="page-book" class="hide">
+        <div class="page-head">
+          <div>
+            <h1 class="page-title">Address book</h1>
+            <p class="page-lead">Keep the people on this laptop. Pull or send the list after a copier is found.</p>
+          </div>
+        </div>
+        <div class="card">
+          <div class="panel-title">
+            <span><span id="abCount">0</span> people</span>
+            <a class="dealer" href="/api/contacts.csv"><svg class="ico" aria-hidden="true" style="display:inline-block;vertical-align:-0.15rem;margin-right:0.3rem"><use href="/static/icons.svg#download"/></svg>Download CSV</a>
+          </div>
+          <div class="tabs">
+            <button class="on" type="button" data-booktab="people">People</button>
+            <button type="button" data-booktab="add">Add a person</button>
+            <button type="button" data-booktab="settings">Settings</button>
+          </div>
+          <div id="bookPeople">
+            <div class="toolbar">
+              <label class="search-wrap">
+                <svg class="ico" aria-hidden="true"><use href="/static/icons.svg#search"/></svg>
+                <input id="abSearch" class="search" type="text" placeholder="Find a person"/>
+              </label>
+              <button class="linkish" id="abAll" type="button">Select all</button>
+              <div class="bulk hide" id="abBulk">
+                <button class="linkish" id="abNone" type="button">Unselect all</button>
+                <button class="linkish" id="abRemove" type="button">Remove selected</button>
+              </div>
+            </div>
+            <div id="abList" class="people"></div>
+          </div>
+          <form id="bookAdd" class="person-form hide">
+            <label class="flbl">Name<input id="addName" class="fld" required/></label>
+            <div class="smtp-grid">
+              <label class="check"><input id="addEmailOn" type="checkbox" checked/> Email scan</label>
+              <label class="check"><input id="addSmbOn" type="checkbox"/> Network folder (SMB)</label>
+            </div>
+            <div class="smtp-grid">
+              <label class="flbl">Email<input id="addEmail" class="fld" type="email"/></label>
+              <label class="flbl">PIN · optional<input id="addPin" class="fld" inputmode="numeric"/></label>
+            </div>
+            <div id="addSmb" class="hide">
+              <p class="small muted">The folder is already there. Enter the computer, path, user, and password. The Field Tool does not create a share.</p>
+              <div class="smtp-grid">
+                <label class="flbl">Computer<input id="addHost" class="fld" placeholder="JANE-PC or 10.5.0.40"/></label>
+                <label class="flbl">Folder path<input id="addPath" class="fld" placeholder="Scans"/></label>
+                <label class="flbl">Username<input id="addUser" class="fld"/></label>
+                <label class="flbl">Password<input id="addPass" class="fld" type="password"/></label>
+              </div>
+              <button class="btn btn-quiet" id="addTestSmb" type="button">Test connection</button>
+            </div>
+            <label class="check"><input id="addOneTouch" type="checkbox"/> One Touch · Kyocera</label>
+            <button class="btn btn-accent" type="submit">Add person</button>
+            <div id="bookError" class="error hide"></div>
+          </form>
+          <form id="bookSettings" class="person-form hide">
+            <label class="flbl">Email ending<input id="emailDomain" class="fld" placeholder="trakori.com"/></label>
+            <label class="flbl">Name pattern
+              <select id="emailPattern" class="fld">
+                <option value="">I'll type each address</option>
+                <option value="initial_last">First letter, then the last name</option>
+                <option value="first_dot_last">First name, a dot, then the last name</option>
+                <option value="initial_dot_last">First letter, a dot, then the last name</option>
+              </select>
+            </label>
+            <button class="btn btn-accent" type="submit">Save for new contacts</button>
+          </form>
+          <div class="copier-bar">
+            <p class="small muted" id="bookCopierNote" style="margin:0">Find a copier to pull or send this list. <button class="linkish dealer" id="bookFind" type="button">Find copiers</button></p>
+            <div class="actions hide" id="bookCopierActions">
+              <button class="btn btn-quiet" id="bookPull" type="button"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg#download"/></svg>Pull address book</button>
+              <button class="btn btn-accent" id="bookPush" type="button"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg#upload"/></svg>Send to copier</button>
+            </div>
+          </div>
+          <div id="bookMoveError" class="error hide"></div>
+          <div id="bookMoveOk" class="ok hide"></div>
+        </div>
+      </section>
+
+      <section id="page-smtp" class="hide">
+        <div class="page-head">
+          <div>
+            <h1 class="page-title">Scan to email</h1>
+            <p class="page-lead">Open relay is the copier’s own mail server. Use TraKoRi SMTP when the office does not have its own SMTP server.</p>
+          </div>
+          <span class="pill" id="smtpPill">Not found</span>
+        </div>
+        <div class="tabs">
+          <button class="on" type="button" data-smtptab="open">Open relay</button>
+          <button type="button" data-smtptab="closed">Use TraKoRi SMTP</button>
+        </div>
+        <div class="card" id="smtpOpen">
+          <h2>Open relay</h2>
+          <p class="page-lead">Copier mail settings. The copier emails the scan itself. Test SMTP checks the server without changing a copier.</p>
+          <div class="smtp-grid">
+            <label class="flbl">SMTP server<input id="smtpHost" class="fld"/></label>
+            <label class="flbl">Port<input id="smtpPort" class="fld" placeholder="587"/></label>
+            <label class="flbl">Security
+              <select id="smtpSecurity" class="fld"><option>Off</option><option>STARTTLS</option><option>TLS</option></select>
+            </label>
+            <label class="flbl">Sender email<input id="smtpReply" class="fld"/></label>
+            <label class="flbl">Sign-in
+              <select id="smtpAuth" class="fld"><option>Off</option><option>On</option></select>
+            </label>
+            <label class="flbl">Mail username<input id="smtpUser" class="fld"/></label>
+            <label class="flbl" style="grid-column:1/-1">Mail password<input id="smtpPassword" class="fld" type="password" placeholder="Blank if none"/></label>
+          </div>
+          <details class="smtp-more">
+            <summary>Kyocera certificate</summary>
+            <div class="smtp-more-body">
+              <label class="flbl">Certificate
+                <select id="smtpCert" class="fld"><option value="">Keep the certificate on the copier</option></select>
+              </label>
+            </div>
+          </details>
+          <div class="actions" style="margin-top:1rem">
+            <button class="btn btn-accent" id="smtpKeep" type="button">Save</button>
+            <button class="btn btn-quiet" id="smtpTest" type="button">Test SMTP</button>
+          </div>
+          <div class="copier-bar">
+            <p class="small muted" id="smtpCopierNote" style="margin:0">Find a copier to pull or send these settings. <button class="linkish dealer" id="smtpFind" type="button">Find copiers</button></p>
+            <div class="actions hide" id="smtpCopierActions">
+              <button class="btn btn-quiet" id="smtpPull" type="button"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg#download"/></svg>Pull from copier</button>
+              <button class="btn btn-accent" id="smtpSave" type="button"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg#upload"/></svg>Send to copier</button>
+            </div>
+          </div>
+          <div id="smtpError" class="error hide"></div>
+          <div id="smtpOk" class="ok hide"></div>
+        </div>
+        <div class="card hide" id="smtpClosed">
+          <h2>Use TraKoRi SMTP</h2>
+          <p class="page-lead" id="closedLead">The copier sends through Resend SMTP. The Field Tool does not need to stay open. Save TraKoRi SMTP, then send those settings to the copier.</p>
+          <div class="closed-block" id="closedManaged">
+            <h3>TraKoRi sending address</h3>
+            <p class="page-lead">If this office does not have its own domain yet, choose the name before @<span id="closedManagedDomain">trakori.com</span>. Type only that name. Recipients see the From name below.</p>
+            <label class="flbl">From name<input id="closedFromDisplay" class="fld" placeholder="Office name" autocomplete="organization"/></label>
+            <label class="flbl" style="margin-top:0.7rem">Name
+              <span class="secret-row" style="margin-top:0.25rem">
+                <input id="closedManagedFrom" class="fld" placeholder="scan" autocomplete="off" spellcheck="false"/>
+                <span class="small" id="closedManagedAt">@trakori.com</span>
+              </span>
+            </label>
+            <div class="actions" style="margin-top:0.8rem">
+              <button class="btn btn-quiet" id="closedFromCheck" type="button">Check this address</button>
+              <button class="btn btn-accent" id="closedFromSave" type="button">Save this address</button>
+            </div>
+          </div>
+          <div class="closed-block hide" id="closedNativeName">
+            <h3>From name</h3>
+            <p class="page-lead">Recipients see this name on the scan email.</p>
+            <label class="flbl">From name<input id="closedNativeDisplay" class="fld" placeholder="Office name" autocomplete="organization"/></label>
+            <div class="actions" style="margin-top:0.8rem">
+              <button class="btn btn-accent" id="closedFromNameSave" type="button">Save From name</button>
+            </div>
+          </div>
+          <div class="closed-block">
+            <h3>Office sending domain</h3>
+            <p class="page-lead">If this office has its own domain, enter it, add the DNS records TraKoRi shows, then check again. The office does not create a Resend account.</p>
+            <label class="flbl">Domain<input id="closedSendDomain" class="fld" placeholder="smithdental.com"/></label>
+            <div class="actions" style="margin-top:0.8rem">
+              <button class="btn btn-accent" id="closedDomainSave" type="button">Use this domain</button>
+              <button class="btn btn-quiet" id="closedDomainCheck" type="button">Check DNS again</button>
+              <button class="btn btn-quiet hide" id="closedDomainRemove" type="button">Use the TraKoRi address</button>
+            </div>
+          </div>
+          <div class="closed-block hide" id="closedDnsWrap">
+            <h3>DNS records</h3>
+            <ul class="dns-list" id="closedDns"></ul>
+          </div>
+          <div class="closed-block">
+            <h3>Where the copier sends the scan</h3>
+            <div class="smtp-grid">
+              <label class="flbl">Receive scans on
+                <select id="closedReceive" class="fld">
+                  <option value="resend">Resend SMTP</option>
+                  <option value="office">Office TraKoRi PC</option>
+                </select>
+              </label>
+              <label class="flbl">Port
+                <select id="closedPort" class="fld">
+                  <option value="587">587, STARTTLS</option>
+                  <option value="465">465, TLS</option>
+                </select>
+              </label>
+              <label class="flbl hide" id="closedHostWrap">Office TraKoRi PC<input id="closedHost" class="fld" placeholder="10.2.10.8"/></label>
+              <label class="flbl">Server<input id="closedServer" class="fld" readonly/></label>
+              <label class="flbl">Username<input id="closedUser" class="fld" readonly/></label>
+              <label class="flbl">Sender email<input id="closedReply" class="fld" readonly/></label>
+              <label class="flbl" style="grid-column:1/-1">Password
+                <span class="secret-row">
+                  <input id="closedPassword" class="fld" type="password" readonly/>
+                  <button class="btn btn-quiet" id="closedShowPass" type="button">Show</button>
+                </span>
+              </label>
+            </div>
+            <p class="small muted" id="closedNote" style="margin:0.9rem 0 0">The copier uses smtp.resend.com. TraKoRi fills the username and password from this office.</p>
+          </div>
+          <div class="closed-block">
+            <h3>Who may receive a scan</h3>
+            <div class="smtp-grid">
+              <label class="flbl">Office
+                <select id="closedKind" class="fld">
+                  <option value="general">General</option>
+                  <option value="dental">Dental</option>
+                  <option value="medical">Medical</option>
+                  <option value="legal">Legal</option>
+                </select>
+              </label>
+              <label class="flbl">Who can receive a scan
+                <select id="closedPolicy" class="fld">
+                  <option value="book">Anyone in the address book</option>
+                  <option value="domain">Address book, office domain only</option>
+                  <option value="domain_plus">Office domain, plus a short outside list</option>
+                </select>
+              </label>
+              <label class="flbl" id="closedDomainsWrap">Office domain<input id="closedDomains" class="fld" placeholder="@smithdental.com"/></label>
+              <label class="flbl hide" id="closedOutsideWrap">Approved outside addresses<input id="closedOutside" class="fld" placeholder="accountant@example.com, billing@example.com"/></label>
+              <label class="flbl hide" id="closedCapWrap">Outside sends per copier per day<input id="closedCap" class="fld" value="100"/></label>
+              <label class="flbl" style="grid-column:1/-1">Blocked addresses<input id="closedBlock" class="fld" placeholder="nobody@example.com, old.vendor@example.com"/></label>
+            </div>
+            <p class="small muted" style="margin:0.55rem 0 0">You can add more than one email. Separate each address with a comma.</p>
+            <label class="check" style="margin-top:0.9rem"><input id="closedKnown" type="checkbox"/> Let a found copier send with no password. Anyone who can send from that copier's address can too.</label>
+          </div>
+          <div class="actions" style="margin-top:1rem">
+            <button class="btn btn-accent" id="closedKeep" type="button">Save TraKoRi SMTP</button>
+            <button class="btn btn-quiet" id="closedCheck" type="button">Check Resend SMTP</button>
+          </div>
+          <p class="small muted" id="closedCheckNote" style="margin:0.55rem 0 0">Check Resend SMTP signs in to smtp.resend.com. Save TraKoRi SMTP first.</p>
+          <div class="copier-bar">
+            <p class="small muted" id="closedCopierNote" style="margin:0">Find a copier to send these settings. <button class="linkish dealer" id="closedFind" type="button">Find copiers</button></p>
+            <div class="actions hide" id="closedCopierActions">
+              <button class="btn btn-accent" id="closedPush" type="button"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg#upload"/></svg>Send to copier</button>
+            </div>
+          </div>
+          <div class="closed-block">
+            <h3>Test scan</h3>
+            <p class="page-lead">Send a test scan email to an address. This uses the same TraKoRi SMTP path as a copier scan.</p>
+            <label class="flbl">Email address<input id="closedTestEmail" class="fld" type="email" placeholder="name@company.com"/></label>
+            <div class="actions" style="margin-top:0.8rem">
+              <button class="btn btn-quiet" id="closedTest" type="button">Send a test scan</button>
+            </div>
+          </div>
+          <div id="closedError" class="error hide"></div>
+          <div id="closedOk" class="ok hide"></div>
+        </div>
+      </section>
+
+      <section id="page-find" class="hide">
+        <h1 class="page-title">Find copiers</h1>
+        <p class="page-lead">Find a copier when you need to pull or send the address book and scan-to-email.</p>
+        <section class="card">
+          <div id="connectForm">
+            <div class="grid2">
+              <div>
+                <label class="flbl" for="srcIp">Copier IP address</label>
+                <input id="srcIp" class="fld" type="text" placeholder="10.2.10.20" inputmode="decimal"/>
+              </div>
+              <div style="display:flex;align-items:flex-end">
+                <button class="btn btn-quiet" id="findBtn" type="button">Find copiers</button>
+              </div>
+            </div>
+            <select id="srcBrand" class="hide"><option>Auto-detect</option><option>Kyocera</option><option>Canon</option><option>Ricoh</option><option>HP</option><option>Xerox</option><option>Lexmark</option><option>Toshiba</option></select>
+            <div id="srcBrandWrap" class="hide" style="margin-top:0.9rem">
+              <label class="flbl" for="srcBrandPick">Brand</label>
+              <select id="srcBrandPick" class="fld"><option>Auto-detect</option><option>Kyocera</option><option>Canon</option><option>Ricoh</option><option>HP</option><option>Xerox</option><option>Lexmark</option><option>Toshiba</option></select>
+            </div>
+            <div class="more">
+              <button class="linkish" id="srcLoginToggle" type="button">This copier needs an admin login</button>
+            </div>
+            <div id="srcLogin" class="grid2 hide" style="margin-top:0.9rem;grid-template-columns:1fr 1fr">
+              <div><label class="flbl" for="srcUser">Admin username</label><input id="srcUser" class="fld" type="text" value="admin"/></div>
+              <div><label class="flbl" for="srcPass">Admin password</label><input id="srcPass" class="fld" type="password" placeholder="Blank if none"/></div>
+            </div>
+            <button class="btn btn-accent" id="connectBtn" type="button" style="margin-top:1.15rem">Connect &amp; pull</button>
+            <div id="found" class="found"></div>
+            <div id="connectError" class="error hide"></div>
+          </div>
+          <div id="connected" class="strip hide">
+            <div style="min-width:0;flex:1">
+              <div class="font-display" id="connName" style="font-weight:600;font-size:0.875rem"></div>
+              <div class="small muted"><span id="connIp"></span> · <span id="connBrand"></span></div>
+            </div>
+            <span class="pill"><span class="dot" style="background:var(--good)"></span>Connected</span>
+            <button class="linkish" id="changeBtn" type="button">Change</button>
+          </div>
+        </section>
+        <section class="card">
+          <h2>Push to another copier</h2>
+          <p class="small muted">Send the address book and scan-to-email on this laptop to another copier of the same brand.</p>
+          <div class="actions" style="margin-top:1rem">
+            <button class="btn btn-accent" id="transferBtn" type="button">Push to another copier</button>
+          </div>
+          <div id="target" class="target hide">
+            <div style="font-weight:600;font-size:0.875rem">Push to this copier</div>
+            <p class="small muted">Enter the new copier. The SMTP password could not be read off the old one, so type it here to carry scan-to-email across. This version pushes to the same brand.</p>
+            <div class="gridpush">
+              <div style="grid-column:1/-1"><label class="flbl" for="dstIp">New copier IP</label><input id="dstIp" class="fld" type="text" placeholder="10.2.10.94"/></div>
+              <select id="dstBrand" class="hide"><option>Auto-detect</option><option>Kyocera</option><option>Canon</option><option>Ricoh</option><option>HP</option><option>Xerox</option><option>Lexmark</option><option>Toshiba</option></select>
+              <div id="dstBrandWrap" class="hide" style="grid-column:1/-1">
+                <label class="flbl" for="dstBrandPick">Brand</label>
+                <select id="dstBrandPick" class="fld"><option>Auto-detect</option><option>Kyocera</option><option>Canon</option><option>Ricoh</option><option>HP</option><option>Xerox</option><option>Lexmark</option><option>Toshiba</option></select>
+              </div>
+              <div style="grid-column:1/-1"><label class="flbl" for="smtpPass">SMTP password <span class="muted">· to carry scan-to-email over</span></label><input id="smtpPass" class="fld" type="password" placeholder="Enter to transfer scan-to-email"/></div>
+              <div id="folderWrap" class="hide" style="grid-column:1/-1"><label class="flbl" for="folderPass">Folder password <span class="muted">· if the network folders use one</span></label><input id="folderPass" class="fld" type="password" placeholder="Blank if the folders need none"/></div>
+            </div>
+            <div class="more">
+              <button class="linkish" id="dstLoginToggle" type="button">This copier needs an admin login</button>
+            </div>
+            <div id="dstLogin" class="gridpush hide" style="margin-top:0.9rem">
+              <div><label class="flbl" for="dstUser">Admin username</label><input id="dstUser" class="fld" type="text" value="admin"/></div>
+              <div><label class="flbl" for="dstPass">Admin password</label><input id="dstPass" class="fld" type="password" placeholder="Blank if none"/></div>
+            </div>
+            <label class="check"><input id="moveBook" type="checkbox" checked/> <span>Move the address book <span class="muted" id="moveCount"></span></span></label>
+            <label class="check"><input id="moveSmtp" type="checkbox" checked/> <span>Move scan-to-email settings</span></label>
+            <div class="actions" style="margin-top:1rem">
+              <button class="btn btn-accent" id="pushBtn" type="button">Push &amp; verify</button>
+              <button class="btn btn-quiet" id="cancelTarget" type="button">Cancel</button>
+            </div>
+            <div id="pushError" class="error hide"></div>
+            <div id="pushOk" class="ok hide"></div>
+          </div>
+        </section>
+      </section>
+    </main>
+    <footer>
+      <div class="wrap">
+        <img src="/static/trakori-logo.svg" alt="TraKoRi"/>
+        <span>Field Tool · local on this laptop</span>
+      </div>
+    </footer>
+  </div>
+</div>
+</div>
+
+<div id="saveBox" class="save-box hide">
+  <div class="save-card">
+    <h2>Name the file</h2>
+    <p class="small muted">The address book and scan-to-email are saved on this laptop. Passwords stay out of the file.</p>
+    <label class="flbl" for="saveName">File name<input id="saveName" class="fld" type="text" autocomplete="off"/></label>
+    <div class="actions">
+      <button class="btn btn-accent" id="saveNow" type="button">Save</button>
+      <button class="btn btn-quiet" id="saveCancel" type="button">Cancel</button>
+    </div>
+    <div id="saveError" class="error hide"></div>
+  </div>
+</div>
+
+<div id="toast">Done</div>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  let profile = null;
+  let closedState = null;
+  let connected = false;
+  let link = {};
+  let editing = null;
+  const brands = ["Kyocera","Canon","Ricoh","HP","Xerox","Lexmark","Toshiba"];
+  const agreedAtLoad = "{{AGREED}}" === "1";
+
+  function toast(message) {
+    const node = $("toast");
+    node.textContent = message;
+    node.classList.add("show");
+    clearTimeout(toast.timer);
+    toast.timer = setTimeout(() => node.classList.remove("show"), 2800);
+  }
+  function showError(id, message) {
+    const node = $(id);
+    node.textContent = message || "";
+    node.classList.toggle("hide", !message);
+  }
+  async function post(url, body) {
+    const response = await fetch(url, { method: "POST", body });
+    const data = await response.json();
+    if (!response.ok || data.ok === false) throw new Error(data.message || "That did not finish.");
+    return data;
+  }
+  function initials(name) {
+    return String(name || "?").split(" ").filter(Boolean).map((word) => word[0]).slice(0, 2).join("").toUpperCase();
+  }
+  function destOf(emailOn, smbOn) {
+    if (emailOn && smbOn) return "both";
+    if (smbOn) return "smb";
+    return "email";
+  }
+  function contacts() {
+    return (profile && profile.contacts) || [];
+  }
+  function renderBook(query) {
+    const q = String(query || "").toLowerCase();
+    const rows = contacts().map((row, index) => ({ row, index })).filter(({ row }) => {
+      const folder = row.folder ? `${row.folder.host} ${row.folder.path}` : "";
+      return `${row.name} ${row.email} ${folder}`.toLowerCase().includes(q);
+    });
+    $("abCount").textContent = String(contacts().length);
+    $("abList").innerHTML = rows.map(({ row, index }) => {
+      const folder = row.folder && row.folder.host ? ` · Folder \\\\${row.folder.host}\\${row.folder.path || ""}` : "";
+      const pin = row.pin ? ` · PIN ${row.pin}` : "";
+      const touch = row.one_touch ? " · One Touch" : "";
+      return `<div class="person"><div class="person-row"><input class="person-pick" type="checkbox" data-index="${index}"/><div class="who">${initials(row.name)}</div><div style="min-width:0;flex:1"><div style="font-size:0.875rem;font-weight:500">${escapeHtml(row.name || "Contact")}</div><div class="small muted">${escapeHtml(row.email || "No email")}${escapeHtml(pin)}${escapeHtml(folder)}${escapeHtml(touch)}</div></div><button class="icon-btn" type="button" data-edit="${index}" aria-label="Edit"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg#edit"/></svg></button><button class="icon-btn bad" type="button" data-remove="${index}" aria-label="Remove"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg#trash"/></svg></button></div></div>`;
+    }).join("") || `<p class="muted" style="padding:0.9rem">${contacts().length ? "No match." : "No one is in the address book yet. Add a person, then find a copier to send the list."}</p>`;
+    syncBulk();
+  }
+  function syncBulk() {
+    const picked = document.querySelectorAll(".person-pick:checked").length;
+    $("abBulk").classList.toggle("hide", picked === 0);
+  }
+  function escapeHtml(value) {
+    return String(value || "").replace(/[&<>"']/g, (ch) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[ch]));
+  }
+  function showSmtpTab(name) {
+    document.querySelectorAll("[data-smtptab]").forEach((button) => button.classList.toggle("on", button.getAttribute("data-smtptab") === name));
+    $("smtpOpen").classList.toggle("hide", name !== "open");
+    $("smtpClosed").classList.toggle("hide", name !== "closed");
+    if (name === "closed") refreshClosedMail();
+  }
+  function showClosedPolicy() {
+    const policy = $("closedPolicy").value || "book";
+    $("closedDomainsWrap").classList.toggle("hide", policy === "book");
+    $("closedOutsideWrap").classList.toggle("hide", policy !== "domain_plus");
+    $("closedCapWrap").classList.toggle("hide", policy !== "domain_plus");
+  }
+  function renderClosedMail() {
+    const mail = (closedState && closedState.scan_mail) || {};
+    const native = mail.sendMode === "native";
+    const domain = mail.managedDomain || "trakori.com";
+    const fromName = mail.fromDisplay || "this office";
+    const fromAddress = mail.fromAddress || mail.managedAddress || "";
+    $("closedManaged").classList.toggle("hide", native);
+    $("closedNativeName").classList.toggle("hide", !native);
+    $("closedManagedDomain").textContent = domain;
+    $("closedManagedAt").textContent = `@${domain}`;
+    if (document.activeElement !== $("closedFromDisplay")) $("closedFromDisplay").value = mail.fromDisplay || "";
+    if (document.activeElement !== $("closedNativeDisplay")) $("closedNativeDisplay").value = mail.fromDisplay || "";
+    if (document.activeElement !== $("closedManagedFrom")) $("closedManagedFrom").value = mail.managedFrom || mail.defaultManagedFrom || "scan";
+    if (document.activeElement !== $("closedSendDomain")) $("closedSendDomain").value = mail.pendingDomain || mail.domain || "";
+    $("closedDomainRemove").classList.toggle("hide", !(mail.domain || mail.pendingDomain));
+    const records = mail.pendingRecords || mail.dnsRecords || [];
+    $("closedDnsWrap").classList.toggle("hide", !records.length);
+    $("closedDns").innerHTML = records.map((record) => `<li>${escapeHtml(record.type)} · ${escapeHtml(record.name)} · ${escapeHtml(record.value)}${record.status ? ` · ${escapeHtml(record.status)}` : ""}</li>`).join("");
+    const sending = fromAddress ? ` Right now it sends as ${fromName} <${fromAddress}>.` : "";
+    const mode = native ? " This office domain is verified." : " Choose the TraKoRi address below, or verify the office domain if this office has one.";
+    $("closedLead").textContent = `The copier sends through Resend SMTP. The Field Tool does not need to stay open.${sending}${mode} Save TraKoRi SMTP, then send those settings to the copier.`;
+  }
+  function showClosedReceive() {
+    const office = $("closedReceive").value === "office";
+    $("closedHostWrap").classList.toggle("hide", !office);
+    const port = $("closedPort").value;
+    $("closedPort").innerHTML = office
+      ? `<option value="2525">2525, the usual choice</option><option value="25">25</option>`
+      : `<option value="587">587, STARTTLS</option><option value="465">465, TLS</option>`;
+    $("closedPort").value = office ? (port === "25" ? "25" : "2525") : (port === "465" ? "465" : "587");
+    $("closedCheck").textContent = office ? "Check this PC" : "Check Resend SMTP";
+    $("closedCheckNote").textContent = office
+      ? "Check this PC looks at the office TraKoRi PC. Save TraKoRi SMTP first. It cannot see the office router."
+      : "Check Resend SMTP signs in to smtp.resend.com. Save TraKoRi SMTP first.";
+  }
+  function renderClosed() {
+    const closed = closedState || {};
+    $("closedReceive").value = closed.receive === "office" ? "office" : "resend";
+    showClosedReceive();
+    $("closedPort").value = closed.port || ($("closedReceive").value === "office" ? "2525" : "587");
+    $("closedHost").value = closed.host || "";
+    $("closedServer").value = closed.server || closed.laptop || "";
+    $("closedUser").value = closed.user || (closed.receive === "office" ? "trakori" : "resend");
+    $("closedReply").value = closed.reply || "";
+    $("closedPassword").value = closed.password || "";
+    $("closedKind").value = closed.office_kind || "general";
+    $("closedPolicy").value = closed.recipient_policy || "book";
+    $("closedDomains").value = closed.office_domains || "";
+    $("closedOutside").value = closed.approved_outside || "";
+    $("closedCap").value = closed.outside_daily_cap || "100";
+    $("closedBlock").value = closed.scan_block || "";
+    $("closedKnown").checked = closed.accept_known_copier_ip === "1";
+    showClosedPolicy();
+    renderClosedMail();
+    $("closedNote").textContent = closed.receive === "office"
+      ? "The copier will send the scan to the office TraKoRi PC."
+      : "The copier uses smtp.resend.com. TraKoRi fills the username and password from this office.";
+  }
+  function closedBody() {
+    const body = new FormData();
+    body.set("receive", $("closedReceive").value);
+    body.set("host", $("closedHost").value.trim());
+    body.set("port", $("closedPort").value);
+    body.set("office_kind", $("closedKind").value);
+    body.set("recipient_policy", $("closedPolicy").value);
+    body.set("office_domains", $("closedDomains").value.trim());
+    body.set("approved_outside", $("closedOutside").value.trim());
+    body.set("scan_block", $("closedBlock").value.trim());
+    body.set("outside_daily_cap", $("closedCap").value.trim() || "100");
+    body.set("accept_known_copier_ip", $("closedKnown").checked ? "1" : "");
+    return body;
+  }
+  async function refreshClosedMail() {
+    try {
+      applyState(await post("/api/closed/mail", new FormData()));
+    } catch (err) {
+      showError("closedError", err.message);
+    }
+  }
+  async function closedMailAction(url, body, keepTyped) {
+    showError("closedError", "");
+    $("closedOk").classList.add("hide");
+    const typedFrom = $("closedManagedFrom").value;
+    const typedDisplay = $("closedFromDisplay").value;
+    try {
+      const data = await post(url, body);
+      applyState(data);
+      if (keepTyped) {
+        $("closedManagedFrom").value = typedFrom;
+        $("closedFromDisplay").value = typedDisplay;
+      }
+      $("closedOk").textContent = data.message || "Saved.";
+      $("closedOk").classList.remove("hide");
+    } catch (err) {
+      if (keepTyped) {
+        $("closedManagedFrom").value = typedFrom;
+        $("closedFromDisplay").value = typedDisplay;
+      }
+      showError("closedError", err.message);
+    }
+  }
+  function renderSmtp() {
+    const smtp = (profile && profile.smtp) || {};
+    $("smtpHost").value = smtp.server || "";
+    $("smtpPort").value = smtp.port || "";
+    $("smtpSecurity").value = /tls/i.test(smtp.encryption || "") && !/start/i.test(smtp.encryption || "") ? "TLS" : (/start/i.test(smtp.encryption || "") ? "STARTTLS" : (smtp.encryption || "Off"));
+    $("smtpReply").value = smtp.from_address || "";
+    $("smtpAuth").value = /on|yes|true|1|smtp/i.test(smtp.auth || "") ? "On" : "Off";
+    $("smtpUser").value = smtp.username || "";
+    $("smtpPassword").placeholder = smtp.password_set ? "Saved. Type a new one to replace it" : "Blank if none";
+    $("smtpPill").textContent = smtp.server ? "Found" : "Not found";
+    if (smtp.certificate) $("smtpCert").value = smtp.certificate;
+  }
+  function fillCerts(items) {
+    const current = $("smtpCert").value;
+    $("smtpCert").innerHTML = `<option value="">Keep the certificate on the copier</option>` + (items || []).map((item) => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.name)}</option>`).join("");
+    if (current) $("smtpCert").value = current;
+  }
+  function showBookTab(name) {
+    document.querySelectorAll("[data-booktab]").forEach((button) => button.classList.toggle("on", button.getAttribute("data-booktab") === name));
+    $("bookPeople").classList.toggle("hide", name !== "people");
+    $("bookAdd").classList.toggle("hide", name !== "add");
+    $("bookSettings").classList.toggle("hide", name !== "settings");
+  }
+  function fillAdd(row) {
+    $("addName").value = row && row.name || "";
+    $("addEmail").value = row && row.email || "";
+    $("addPin").value = row && row.pin || "";
+    $("addEmailOn").checked = !row || row.destination !== "smb";
+    $("addSmbOn").checked = !!(row && (row.destination === "smb" || row.destination === "both"));
+    $("addSmb").classList.toggle("hide", !$("addSmbOn").checked);
+    $("addHost").value = row && row.folder && row.folder.host || "";
+    $("addPath").value = row && row.folder && row.folder.path || "";
+    $("addUser").value = row && row.folder && row.folder.username || "";
+    $("addPass").value = "";
+    $("addOneTouch").checked = !!(row && row.one_touch);
+    $("bookAdd").querySelector("button[type=submit]").textContent = row ? "Save person" : "Add person";
+  }
+  function setBrand(hiddenId, pickId, value) {
+    const brand = brands.includes(value) ? value : "Auto-detect";
+    $(hiddenId).value = brand;
+    if ($(pickId)) $(pickId).value = brand;
+  }
+  function revealBrand(wrapId, message) {
+    if (/choose the brand/i.test(message || "")) $(wrapId).classList.remove("hide");
+  }
+  function revealLogin(wrapId, message) {
+    if (/admin username or password|login|sign in/i.test(message || "")) $(wrapId).classList.remove("hide");
+  }
+  function showPage(name) {
+    ["home", "book", "smtp", "find"].forEach((page) => {
+      $("page-" + page).classList.toggle("hide", page !== name);
+    });
+    document.querySelectorAll("[data-page]").forEach((button) => button.classList.toggle("on", button.getAttribute("data-page") === name));
+    $("shell").classList.remove("nav-open");
+    document.querySelector(".bar").classList.remove("open");
+    $("navToggle").setAttribute("aria-expanded", "false");
+    if (name === "book") renderBook($("abSearch").value);
+    if (name === "smtp") {
+      renderSmtp();
+      renderClosed();
+    }
+  }
+  function needCopier(errorId) {
+    if (connected) return true;
+    showError(errorId, "Find a copier first.");
+    showPage("find");
+    return false;
+  }
+  function applyState(data) {
+    profile = data.profile || profile;
+    closedState = data.closed || closedState;
+    connected = !!data.connected;
+    link = data.link || {};
+    fillCerts(data.certificates || []);
+    const settings = (profile && profile.settings) || {};
+    $("emailDomain").value = settings.email_domain || "";
+    $("emailPattern").value = settings.email_pattern || "";
+    $("moveCount").textContent = `(${contacts().length} contacts)`;
+    $("folderWrap").classList.toggle("hide", !data.has_folders);
+    if (connected) {
+      $("connName").textContent = [link.brand, link.model].filter(Boolean).join(" ") || "Copier";
+      $("connIp").textContent = link.ip || "";
+      $("connBrand").textContent = link.brand || "";
+      $("connectForm").classList.add("hide");
+      $("connected").classList.remove("hide");
+      $("bookCopierNote").textContent = `Connected to ${link.brand || "the copier"} at ${link.ip || ""}.`;
+      $("smtpCopierNote").textContent = `Connected to ${link.brand || "the copier"} at ${link.ip || ""}.`;
+      $("closedCopierNote").textContent = `Connected to ${link.brand || "the copier"} at ${link.ip || ""}.`;
+      if (link.brand && brands.includes(link.brand)) setBrand("dstBrand", "dstBrandPick", link.brand);
+    } else {
+      $("connectForm").classList.remove("hide");
+      $("connected").classList.add("hide");
+      $("bookCopierNote").innerHTML = `Find a copier to pull or send this list. <button class="linkish dealer" id="bookFind" type="button">Find copiers</button>`;
+      $("smtpCopierNote").innerHTML = `Find a copier to pull or send these settings. <button class="linkish dealer" id="smtpFind" type="button">Find copiers</button>`;
+      $("closedCopierNote").innerHTML = `Find a copier to send these settings. <button class="linkish dealer" id="closedFind" type="button">Find copiers</button>`;
+      $("bookFind").addEventListener("click", () => showPage("find"));
+      $("smtpFind").addEventListener("click", () => showPage("find"));
+      $("closedFind").addEventListener("click", () => showPage("find"));
+    }
+    $("bookCopierActions").classList.toggle("hide", !connected);
+    $("smtpCopierActions").classList.toggle("hide", !connected);
+    $("closedCopierActions").classList.toggle("hide", !connected);
+    renderNotices(data.notices || []);
+    renderBook($("abSearch").value);
+    renderSmtp();
+    renderClosed();
+  }
+  function renderNotices(notices) {
+    const box = $("fieldNotices");
+    box.replaceChildren();
+    if (!notices.length) {
+      box.classList.add("hide");
+      return;
+    }
+    notices.forEach((notice) => {
+      const card = document.createElement("article");
+      card.className = "notice";
+      const title = document.createElement("h2");
+      title.textContent = notice.title || "Update";
+      const body = document.createElement("p");
+      body.textContent = notice.body || "";
+      card.append(title, body);
+      box.append(card);
+    });
+    box.classList.remove("hide");
+  }
+  function openApp() {
+    $("gate").classList.add("hide");
+    $("app").classList.remove("hide");
+  }
+  $("agreeCheck").addEventListener("change", () => { $("agreeBtn").disabled = !$("agreeCheck").checked; });
+  $("agreeBtn").addEventListener("click", async () => {
+    showError("agreeError", "");
+    try {
+      await post("/api/agree", new FormData());
+      openApp();
+    } catch (err) {
+      showError("agreeError", err.message);
+    }
+  });
+  if (agreedAtLoad) openApp();
+  $("navToggle").addEventListener("click", () => {
+    const open = $("shell").classList.toggle("nav-open");
+    document.querySelector(".bar").classList.toggle("open", open);
+    $("navToggle").setAttribute("aria-expanded", open ? "true" : "false");
+  });
+  $("scrim").addEventListener("click", () => {
+    $("shell").classList.remove("nav-open");
+    document.querySelector(".bar").classList.remove("open");
+    $("navToggle").setAttribute("aria-expanded", "false");
+  });
+  document.querySelectorAll("[data-page]").forEach((button) => button.addEventListener("click", () => showPage(button.getAttribute("data-page"))));
+  $("bookFind").addEventListener("click", () => showPage("find"));
+  $("smtpFind").addEventListener("click", () => showPage("find"));
+  $("closedFind").addEventListener("click", () => showPage("find"));
+  document.querySelectorAll("[data-smtptab]").forEach((button) => button.addEventListener("click", () => showSmtpTab(button.getAttribute("data-smtptab"))));
+  $("closedReceive").addEventListener("change", showClosedReceive);
+  $("closedPolicy").addEventListener("change", showClosedPolicy);
+  $("closedShowPass").addEventListener("click", () => {
+    const hidden = $("closedPassword").type === "password";
+    $("closedPassword").type = hidden ? "text" : "password";
+    $("closedShowPass").textContent = hidden ? "Hide" : "Show";
+  });
+  $("closedFromCheck").addEventListener("click", () => {
+    const body = new FormData();
+    body.set("managed_from", $("closedManagedFrom").value.trim());
+    body.set("from_display", $("closedFromDisplay").value.trim());
+    closedMailAction("/api/closed/from/check", body, true);
+  });
+  $("closedFromSave").addEventListener("click", () => {
+    const body = new FormData();
+    body.set("managed_from", $("closedManagedFrom").value.trim());
+    body.set("from_display", $("closedFromDisplay").value.trim());
+    closedMailAction("/api/closed/from", body, false);
+  });
+  $("closedFromNameSave").addEventListener("click", () => {
+    const body = new FormData();
+    body.set("from_display", $("closedNativeDisplay").value.trim());
+    closedMailAction("/api/closed/from-name", body, false);
+  });
+  $("closedDomainSave").addEventListener("click", () => {
+    const body = new FormData();
+    body.set("domain", $("closedSendDomain").value.trim());
+    closedMailAction("/api/closed/domain", body, false);
+  });
+  $("closedDomainCheck").addEventListener("click", () => closedMailAction("/api/closed/domain/check", new FormData(), false));
+  $("closedDomainRemove").addEventListener("click", () => closedMailAction("/api/closed/domain/remove", new FormData(), false));
+  $("abList").addEventListener("change", syncBulk);
+  fetch("/api/state").then((response) => response.json()).then((data) => {
+    applyState(data);
+    const hash = (location.hash || "").replace("#", "");
+    if (["book", "smtp", "find"].includes(hash)) showPage(hash);
+    else showPage("home");
+  }).catch(() => { renderBook(""); renderSmtp(); });
+  $("findBtn").addEventListener("click", async () => {
+    showError("connectError", "");
+    $("findBtn").disabled = true;
+    $("findBtn").textContent = "Scanning…";
+    try {
+      const data = await post("/api/find", new FormData());
+      const box = $("found");
+      if (!data.copiers.length) {
+        box.innerHTML = `<p class="small muted">No copiers answered. Enter the address.</p>`;
+      } else {
+        box.innerHTML = data.copiers.map((row) => `<button class="btn btn-quiet" type="button" data-ip="${escapeHtml(row.ip)}" data-brand="${escapeHtml(row.brand)}">${escapeHtml(row.ip)} · ${escapeHtml(row.brand)} ${escapeHtml(row.model)}</button>`).join("");
+      }
+    } catch (err) {
+      showError("connectError", err.message);
+    } finally {
+      $("findBtn").disabled = false;
+      $("findBtn").textContent = "Find copiers";
+    }
+  });
+  $("found").addEventListener("click", (event) => {
+    const button = event.target.closest("button[data-ip]");
+    if (!button) return;
+    $("srcIp").value = button.getAttribute("data-ip") || "";
+    const brand = button.getAttribute("data-brand") || "";
+    if (brands.includes(brand)) setBrand("srcBrand", "srcBrandPick", brand);
+  });
+  $("srcBrandPick").addEventListener("change", () => setBrand("srcBrand", "srcBrandPick", $("srcBrandPick").value));
+  $("dstBrandPick").addEventListener("change", () => setBrand("dstBrand", "dstBrandPick", $("dstBrandPick").value));
+  $("srcLoginToggle").addEventListener("click", () => $("srcLogin").classList.toggle("hide"));
+  $("dstLoginToggle").addEventListener("click", () => $("dstLogin").classList.toggle("hide"));
+  $("connectBtn").addEventListener("click", async () => {
+    showError("connectError", "");
+    $("connectBtn").disabled = true;
+    $("connectBtn").textContent = "Pulling…";
+    const body = new FormData();
+    body.set("ip", $("srcIp").value.trim());
+    body.set("brand", $("srcBrand").value);
+    body.set("username", $("srcUser").value.trim());
+    body.set("password", $("srcPass").value);
+    try {
+      const data = await post("/api/connect", body);
+      $("srcPass").value = "";
+      applyState(data);
+      toast(`Pulled ${(data.profile.contacts || []).length} contacts and the scan-to-email settings`);
+    } catch (err) {
+      showError("connectError", err.message);
+      revealBrand("srcBrandWrap", err.message);
+      revealLogin("srcLogin", err.message);
+    } finally {
+      $("connectBtn").disabled = false;
+      $("connectBtn").textContent = "Connect & pull";
+    }
+  });
+  $("changeBtn").addEventListener("click", async () => {
+    const data = await fetch("/api/disconnect", { method: "POST" }).then((response) => response.json());
+    applyState(data);
+  });
+  $("abSearch").addEventListener("input", (event) => renderBook(event.target.value));
+  document.querySelectorAll("[data-booktab]").forEach((button) => button.addEventListener("click", () => {
+    if (button.getAttribute("data-booktab") === "add" && editing === null) fillAdd(null);
+    showBookTab(button.getAttribute("data-booktab"));
+  }));
+  $("addSmbOn").addEventListener("change", () => $("addSmb").classList.toggle("hide", !$("addSmbOn").checked));
+  $("abAll").addEventListener("click", () => { document.querySelectorAll(".person-pick").forEach((box) => { box.checked = true; }); syncBulk(); });
+  $("abNone").addEventListener("click", () => { document.querySelectorAll(".person-pick").forEach((box) => { box.checked = false; }); syncBulk(); });
+  $("abRemove").addEventListener("click", async () => {
+    const indexes = [...document.querySelectorAll(".person-pick:checked")].map((box) => box.getAttribute("data-index"));
+    if (!indexes.length) return;
+    const body = new FormData();
+    body.set("index", indexes.join(","));
+    try {
+      applyState(await post("/api/contacts/remove", body));
+    } catch (err) {
+      showError("bookError", err.message);
+    }
+  });
+  $("abList").addEventListener("click", async (event) => {
+    const edit = event.target.closest("[data-edit]");
+    const remove = event.target.closest("[data-remove]");
+    if (edit) {
+      editing = Number(edit.getAttribute("data-edit"));
+      fillAdd(contacts()[editing]);
+      showBookTab("add");
+    }
+    if (remove) {
+      const body = new FormData();
+      body.set("index", remove.getAttribute("data-remove"));
+      try {
+        applyState(await post("/api/contacts/remove", body));
+      } catch (err) {
+        showError("bookError", err.message);
+      }
+    }
+  });
+  $("bookAdd").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    showError("bookError", "");
+    const body = new FormData();
+    body.set("name", $("addName").value.trim());
+    body.set("email", $("addEmail").value.trim());
+    body.set("pin", $("addPin").value.trim());
+    body.set("destination", destOf($("addEmailOn").checked, $("addSmbOn").checked));
+    body.set("smb_host", $("addHost").value.trim());
+    body.set("smb_path", $("addPath").value.trim());
+    body.set("smb_username", $("addUser").value.trim());
+    body.set("smb_password", $("addPass").value);
+    body.set("one_touch", $("addOneTouch").checked ? "1" : "");
+    try {
+      const url = editing === null ? "/api/contacts" : `/api/contacts/${editing}/edit`;
+      applyState(await post(url, body));
+      editing = null;
+      showBookTab("people");
+      toast("Saved the person");
+    } catch (err) {
+      showError("bookError", err.message);
+    }
+  });
+  $("addTestSmb").addEventListener("click", async () => {
+    const body = new FormData();
+    body.set("smb_host", $("addHost").value.trim());
+    body.set("smb_path", $("addPath").value.trim());
+    body.set("smb_username", $("addUser").value.trim());
+    body.set("smb_password", $("addPass").value);
+    try {
+      const data = await post("/api/test-smb", body);
+      toast(data.message || "The folder opened.");
+    } catch (err) {
+      showError("bookError", err.message);
+    }
+  });
+  $("bookSettings").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const body = new FormData();
+    body.set("email_domain", $("emailDomain").value.trim());
+    body.set("email_pattern", $("emailPattern").value);
+    try {
+      applyState(await post("/api/settings", body));
+      toast("Saved the email settings");
+    } catch (err) {
+      showError("bookError", err.message);
+    }
+  });
+  $("bookPull").addEventListener("click", async () => {
+    showError("bookMoveError", "");
+    $("bookMoveOk").classList.add("hide");
+    if (!needCopier("bookMoveError")) return;
+    try {
+      applyState(await post("/api/book/pull", new FormData()));
+      $("bookMoveOk").textContent = "Pulled the address book from the copier.";
+      $("bookMoveOk").classList.remove("hide");
+    } catch (err) {
+      showError("bookMoveError", err.message);
+    }
+  });
+  $("bookPush").addEventListener("click", async () => {
+    showError("bookMoveError", "");
+    $("bookMoveOk").classList.add("hide");
+    if (!needCopier("bookMoveError")) return;
+    try {
+      const data = await post("/api/book/push", new FormData());
+      $("bookMoveOk").textContent = data.verify || data.message || "The address book was written.";
+      $("bookMoveOk").classList.remove("hide");
+    } catch (err) {
+      showError("bookMoveError", err.message);
+    }
+  });
+  function smtpBody() {
+    const body = new FormData();
+    body.set("server", $("smtpHost").value.trim());
+    body.set("port", $("smtpPort").value.trim());
+    body.set("encryption", $("smtpSecurity").value);
+    body.set("auth", $("smtpAuth").value);
+    body.set("username", $("smtpUser").value.trim());
+    body.set("from_address", $("smtpReply").value.trim());
+    body.set("certificate", $("smtpCert").value);
+    body.set("password", $("smtpPassword").value);
+    return body;
+  }
+  $("smtpKeep").addEventListener("click", async () => {
+    showError("smtpError", "");
+    $("smtpOk").classList.add("hide");
+    try {
+      applyState(await post("/api/smtp", smtpBody()));
+      $("smtpOk").textContent = "Saved the scan-to-email settings on this laptop.";
+      $("smtpOk").classList.remove("hide");
+    } catch (err) {
+      showError("smtpError", err.message);
+    }
+  });
+  $("smtpSave").addEventListener("click", async () => {
+    showError("smtpError", "");
+    $("smtpOk").classList.add("hide");
+    if (!needCopier("smtpError")) return;
+    try {
+      applyState(await post("/api/smtp", smtpBody()));
+      const push = new FormData();
+      push.set("smtp_password", $("smtpPassword").value);
+      const data = await post("/api/smtp/push", push);
+      $("smtpOk").textContent = data.message || "The scan-to-email settings were written.";
+      $("smtpOk").classList.remove("hide");
+    } catch (err) {
+      showError("smtpError", err.message);
+    }
+  });
+  $("smtpPull").addEventListener("click", async () => {
+    showError("smtpError", "");
+    if (!needCopier("smtpError")) return;
+    try {
+      applyState(await post("/api/smtp/pull", new FormData()));
+      toast("Pulled the scan-to-email settings");
+    } catch (err) {
+      showError("smtpError", err.message);
+    }
+  });
+  $("smtpTest").addEventListener("click", async () => {
+    showError("smtpError", "");
+    $("smtpOk").classList.add("hide");
+    try {
+      applyState(await post("/api/smtp", smtpBody()));
+      const body = new FormData();
+      body.set("password", $("smtpPassword").value);
+      const data = await post("/api/smtp/test", body);
+      $("smtpOk").textContent = data.message || "The mail server answered.";
+      $("smtpOk").classList.remove("hide");
+    } catch (err) {
+      showError("smtpError", err.message);
+    }
+  });
+  $("closedKeep").addEventListener("click", async () => {
+    showError("closedError", "");
+    $("closedOk").classList.add("hide");
+    try {
+      applyState(await post("/api/closed", closedBody()));
+      $("closedOk").textContent = "TraKoRi SMTP is saved on this laptop.";
+      $("closedOk").classList.remove("hide");
+    } catch (err) {
+      showError("closedError", err.message);
+    }
+  });
+  $("closedCheck").addEventListener("click", async () => {
+    showError("closedError", "");
+    $("closedOk").classList.add("hide");
+    try {
+      applyState(await post("/api/closed", closedBody()));
+      const data = await post("/api/closed/check", new FormData());
+      applyState(data);
+      $("closedOk").textContent = data.message || "This PC can receive scans.";
+      $("closedOk").classList.remove("hide");
+    } catch (err) {
+      showError("closedError", err.message);
+    }
+  });
+  $("closedPush").addEventListener("click", async () => {
+    showError("closedError", "");
+    $("closedOk").classList.add("hide");
+    if (!needCopier("closedError")) return;
+    try {
+      applyState(await post("/api/closed", closedBody()));
+      const data = await post("/api/closed/push", new FormData());
+      $("closedOk").textContent = data.message || "The TraKoRi SMTP settings were written.";
+      $("closedOk").classList.remove("hide");
+    } catch (err) {
+      showError("closedError", err.message);
+    }
+  });
+  $("closedTest").addEventListener("click", async () => {
+    showError("closedError", "");
+    $("closedOk").classList.add("hide");
+    try {
+      const body = new FormData();
+      body.set("test_email", $("closedTestEmail").value.trim());
+      const data = await post("/api/closed/test", body);
+      $("closedOk").textContent = data.message || "The test scan was sent.";
+      $("closedOk").classList.remove("hide");
+    } catch (err) {
+      showError("closedError", err.message);
+    }
+  });
+  function suggestedName() {
+    const source = (profile && profile.source) || {};
+    const brand = String(source.brand || "copier").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").toLowerCase() || "copier";
+    const model = String(source.model || "").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").toLowerCase();
+    const day = (profile && profile.pulled_at) || new Date().toISOString().slice(0, 10);
+    return [brand, model, day].filter(Boolean).join("-") + ".trakori";
+  }
+  function openSaveBox() {
+    showError("saveError", "");
+    $("saveName").value = suggestedName();
+    $("saveBox").classList.remove("hide");
+    $("saveName").focus();
+    $("saveName").select();
+  }
+  $("saveBtn").addEventListener("click", () => {
+    if (!profile) {
+      toast("Add a person, set scan-to-email, or open a profile first.");
+      return;
+    }
+    openSaveBox();
+  });
+  $("saveCancel").addEventListener("click", () => $("saveBox").classList.add("hide"));
+  $("saveBox").addEventListener("click", (event) => {
+    if (event.target === $("saveBox")) $("saveBox").classList.add("hide");
+  });
+  $("saveName").addEventListener("keydown", (event) => {
+    if (event.key === "Enter") $("saveNow").click();
+    if (event.key === "Escape") $("saveBox").classList.add("hide");
+  });
+  $("saveNow").addEventListener("click", async () => {
+    showError("saveError", "");
+    const name = $("saveName").value.trim();
+    if (!name) {
+      showError("saveError", "Name the file before you save it.");
+      return;
+    }
+    try {
+      const response = await fetch("/api/save?name=" + encodeURIComponent(name));
+      if (!response.ok) {
+        const data = await response.json();
+        throw new Error(data.message || "That did not finish.");
+      }
+      const blob = await response.blob();
+      const header = response.headers.get("content-disposition") || "";
+      const match = header.match(/filename=\"([^\"]+)\"/);
+      const filename = (match && match[1]) || (name.toLowerCase().endsWith(".trakori") ? name : name + ".trakori");
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = filename;
+      link.click();
+      URL.revokeObjectURL(url);
+      $("saveBox").classList.add("hide");
+      toast("Saved " + filename);
+    } catch (err) {
+      showError("saveError", err.message);
+    }
+  });
+  $("transferBtn").addEventListener("click", () => {
+    $("target").classList.remove("hide");
+    $("target").scrollIntoView({ behavior: "smooth", block: "center" });
+  });
+  $("cancelTarget").addEventListener("click", () => $("target").classList.add("hide"));
+  $("pushBtn").addEventListener("click", async () => {
+    showError("pushError", "");
+    $("pushOk").classList.add("hide");
+    $("pushBtn").disabled = true;
+    $("pushBtn").textContent = "Pushing…";
+    const body = new FormData();
+    body.set("ip", $("dstIp").value.trim());
+    body.set("brand", $("dstBrand").value);
+    body.set("username", $("dstUser").value.trim());
+    body.set("password", $("dstPass").value);
+    body.set("smtp_password", $("smtpPass").value);
+    body.set("folder_password", $("folderPass").value);
+    body.set("move_book", $("moveBook").checked ? "1" : "");
+    body.set("move_smtp", $("moveSmtp").checked ? "1" : "");
+    try {
+      const data = await post("/api/push", body);
+      $("dstPass").value = "";
+      $("smtpPass").value = "";
+      $("folderPass").value = "";
+      $("pushOk").textContent = data.verify || data.message || "The push finished.";
+      $("pushOk").classList.remove("hide");
+      toast("Pushed and checked");
+    } catch (err) {
+      showError("pushError", err.message);
+      revealBrand("dstBrandWrap", err.message);
+      revealLogin("dstLogin", err.message);
+    } finally {
+      $("pushBtn").disabled = false;
+      $("pushBtn").textContent = "Push & verify";
+    }
+  });
+  $("openBtn").addEventListener("click", () => $("openFile").click());
+  $("openFile").addEventListener("change", async () => {
+    const file = $("openFile").files && $("openFile").files[0];
+    if (!file) return;
+    const body = new FormData();
+    body.set("upload", file);
+    try {
+      applyState(await post("/api/open", body));
+      showPage("book");
+      toast("Opened the profile");
+    } catch (err) {
+      showError("connectError", err.message);
+      showPage("find");
+    }
+    $("openFile").value = "";
+  });
+</script>
+</body>
+</html>

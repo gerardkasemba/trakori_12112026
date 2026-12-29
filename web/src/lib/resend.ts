@@ -68,6 +68,49 @@ export function cleanDomain(raw: string): string {
   return text;
 }
 
+const RESERVED_FROM = new Set(["postmaster", "abuse", "noreply", "no-reply", "mailer-daemon", "hostmaster", "webmaster"]);
+
+export function cleanFromDisplay(raw: string): string {
+  const text = String(raw || "").replace(/[\r\n<>"]+/g, " ").replace(/\s+/g, " ").trim();
+  if (text.length < 2 || text.length > 80) return "";
+  return text;
+}
+
+export function cleanManagedFrom(raw: string, domain = ""): string {
+  const text = raw.trim().toLowerCase();
+  if (!text || text.includes("@")) return "";
+  if (!/^[a-z0-9][a-z0-9._-]{0,62}$/.test(text)) return "";
+  if (text.endsWith(".") || text.endsWith("-") || text.includes("..")) return "";
+  if (RESERVED_FROM.has(text)) return "";
+  return text;
+}
+
+export function officeManagedLocal(
+  row: { managed_from?: string; from_address?: string },
+  fallback: string,
+  domain: string,
+): string {
+  const stored = cleanManagedFrom(String(row.managed_from || ""), "");
+  if (stored) return stored;
+  const address = String(row.from_address || "").trim().toLowerCase();
+  if (domain && address.endsWith(`@${domain}`)) {
+    const local = cleanManagedFrom(address.slice(0, address.indexOf("@")), domain);
+    if (local) return local;
+  }
+  return fallback;
+}
+
+export function managedFromTakenBy(
+  rows: { id: string; managed_from?: string; from_address?: string }[],
+  currentId: string,
+  local: string,
+  fallback: string,
+  domain: string,
+): boolean {
+  if (!local || local === fallback) return false;
+  return rows.some((row) => row.id !== currentId && officeManagedLocal(row, fallback, domain) === local);
+}
+
 async function loadStored(): Promise<{ stored: Stored | null; schema: boolean }> {
   const { data, error } = await createAdminClient()
     .from("resend_settings")
@@ -142,6 +185,19 @@ async function resendFetch(path: string, init: RequestInit = {}): Promise<Record
     throw new ResendError(message);
   }
   return json;
+}
+
+export async function createResendSendingKey(name: string, domainId = ""): Promise<{ id: string; token: string }> {
+  const body: Record<string, string> = {
+    name: name.slice(0, 50),
+    permission: "sending_access",
+  };
+  if (domainId) body.domain_id = domainId;
+  const json = await resendFetch("/api-keys", { method: "POST", body: JSON.stringify(body) });
+  const token = String(json.token || "").trim();
+  const id = String(json.id || "").trim();
+  if (!token) throw new ResendError("Resend did not create a sending key.");
+  return { id, token };
 }
 
 export async function resendAcceptsKey(key: string): Promise<void> {

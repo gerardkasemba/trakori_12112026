@@ -39,3 +39,11 @@ export function downloadWindowsUrl(): string {
 export function downloadUnixUrl(): string {
   return process.env.NEXT_PUBLIC_DOWNLOAD_UNIX_URL || "";
 }
+
+export function downloadFieldWindowsUrl(): string {
+  return process.env.NEXT_PUBLIC_DOWNLOAD_FIELD_WINDOWS_URL || "";
+}
+
+export function downloadFieldUnixUrl(): string {
+  return process.env.NEXT_PUBLIC_DOWNLOAD_FIELD_UNIX_URL || "";
+}

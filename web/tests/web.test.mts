@@ -12,6 +12,8 @@ const { connectionOf, lowSupplies } = await import("../src/lib/format");
 const { clientAddress, resetLimits, tooMany } = await import("../src/lib/rate-limit");
 const { knownBrand, sameBrand } = await import("../src/lib/driver-brands");
 const { PUBLIC_PATHS, absoluteUrl, pageMetadata } = await import("../src/lib/seo");
+const { cleanDownloadUrl, homepageOf } = await import("../src/lib/site-home");
+const { customerDownloadUrl, latestReleaseUrl, websiteDownload } = await import("../src/lib/downloads");
 
 test("access codes look like TK-XXXX-XXXX-XXXX and are unique", () => {
   const seen = new Set<string>();
@@ -406,6 +408,37 @@ test("an office sending domain is cleaned before Resend sees it", async () => {
   assert.equal(cleanDomain("relay.trakori.com"), "relay.trakori.com");
 });
 
+test("an office can choose the From name recipients see", async () => {
+  const { cleanFromDisplay } = await import("../src/lib/resend");
+  assert.equal(cleanFromDisplay("  Front Desk  "), "Front Desk");
+  assert.equal(cleanFromDisplay("A"), "");
+  assert.equal(cleanFromDisplay("Bad <name>"), "Bad name");
+});
+
+test("an office can choose the name before the TraKoRi sending domain", async () => {
+  const { cleanManagedFrom } = await import("../src/lib/resend");
+  assert.equal(cleanManagedFrom(" FrontDesk "), "frontdesk");
+  assert.equal(cleanManagedFrom("billing@trakori.com", "trakori.com"), "");
+  assert.equal(cleanManagedFrom("billing@other.com", "trakori.com"), "");
+  assert.equal(cleanManagedFrom("scan@"), "");
+  assert.equal(cleanManagedFrom("no-reply"), "");
+  assert.equal(cleanManagedFrom("bad name"), "");
+});
+
+test("a TraKoRi sending address is refused when another office already uses it", async () => {
+  const { managedFromTakenBy } = await import("../src/lib/resend");
+  const rows = [
+    { id: "office-a", managed_from: "", from_address: "" },
+    { id: "office-b", managed_from: "frontdesk", from_address: "" },
+    { id: "office-c", managed_from: "", from_address: "billing@trakori.com" },
+  ];
+  assert.equal(managedFromTakenBy(rows, "office-a", "frontdesk", "scan", "trakori.com"), true);
+  assert.equal(managedFromTakenBy(rows, "office-a", "billing", "scan", "trakori.com"), true);
+  assert.equal(managedFromTakenBy(rows, "office-b", "frontdesk", "scan", "trakori.com"), false);
+  assert.equal(managedFromTakenBy(rows, "office-a", "scan", "scan", "trakori.com"), false);
+  assert.equal(managedFromTakenBy(rows, "office-a", "records", "scan", "trakori.com"), false);
+});
+
 test("closed-relay mail keeps the Resend id and can report the delivery event", () => {
   const send = readFileSync(new URL("../src/lib/scan-send.ts", import.meta.url), "utf8");
   const route = readFileSync(new URL("../src/app/api/host/scan-mail/route.ts", import.meta.url), "utf8");
@@ -443,7 +476,7 @@ test("integration health keys a Savin with Ricoh and colors a failed read as dri
 });
 
 test("public pages have a canonical path and private pages stay out of search", () => {
-  assert.deepEqual([...PUBLIC_PATHS], ["/", "/about", "/pricing", "/join", "/office/signup"]);
+  assert.deepEqual([...PUBLIC_PATHS], ["/", "/about", "/pricing", "/join", "/office/signup", "/field"]);
   assert.equal(absoluteUrl("/about").endsWith("/about"), true);
   const about = pageMetadata({ title: "About", description: "About TraKoRi", path: "/about" });
   assert.equal(about.alternates?.canonical, "/about");
@@ -452,6 +485,30 @@ test("public pages have a canonical path and private pages stay out of search", 
   assert.equal(typeof image === "object" && image && "url" in image ? image.url : image, "/opengraph-image");
   const hidden = pageMetadata({ title: "Admin", description: "Admin", path: "/admin", index: false });
   assert.deepEqual(hidden.robots, { index: false, follow: false });
+});
+
+test("the office homepage stays the default and download links stay on this site or http", () => {
+  assert.equal(homepageOf(""), "office");
+  assert.equal(homepageOf("office"), "office");
+  assert.equal(homepageOf("field"), "field");
+  assert.equal(cleanDownloadUrl(""), "");
+  assert.equal(cleanDownloadUrl("/downloads/TraKoRi-Field-Setup.exe"), "/downloads/TraKoRi-Field-Setup.exe");
+  assert.equal(cleanDownloadUrl("https://example.com/TraKoRi-Host-Setup.exe"), "https://example.com/TraKoRi-Host-Setup.exe");
+  assert.equal(cleanDownloadUrl("javascript:alert(1)"), null);
+  assert.equal(cleanDownloadUrl("//evil.example/file.exe"), null);
+  assert.equal(
+    latestReleaseUrl("TraKoRi-Host-Setup.exe"),
+    "https://github.com/gerardkasemba/trakori_12112026/releases/latest/download/TraKoRi-Host-Setup.exe",
+  );
+  assert.equal(
+    latestReleaseUrl("TraKoRi-Field-Setup.exe"),
+    "https://github.com/gerardkasemba/trakori_12112026/releases/latest/download/TraKoRi-Field-Setup.exe",
+  );
+  assert.equal(websiteDownload("TraKoRi-Host-Setup.exe"), "/downloads/TraKoRi-Host-Setup.exe");
+  assert.equal(
+    customerDownloadUrl("https://github.com/gerardkasemba/trakori_12112026/releases/latest/download/TraKoRi-Host-Setup.exe", "/downloads/TraKoRi-Host-Setup.exe"),
+    "/downloads/TraKoRi-Host-Setup.exe",
+  );
 });
 
 test("a check-in may include separate black and color counts", () => {

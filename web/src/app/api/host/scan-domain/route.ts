@@ -1,7 +1,7 @@
 import type { NextRequest } from "next/server";
 import { callerIp, readJson, reply } from "@/lib/host-api";
 import { tooMany } from "@/lib/rate-limit";
-import { checkOfficeDomain, removeOfficeDomain, senderView, startOfficeDomain, tenantFromHost } from "@/lib/scan-send";
+import { checkManagedFrom, checkOfficeDomain, officeSmtp, removeOfficeDomain, saveFromDisplay, saveManagedFrom, senderView, startOfficeDomain, tenantFromHost } from "@/lib/scan-send";
 
 export const dynamic = "force-dynamic";
 
@@ -13,12 +13,16 @@ async function tenantOf(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  if (tooMany(`scan-domain:${callerIp(request)}`, 40, 60 * 60_000)) {
+  const { body, tenant } = await tenantOf(request);
+  const action = String(body?.action || "status");
+  const ip = callerIp(request);
+  const limited = action === "status"
+    ? tooMany(`scan-domain-status:${ip}`, 600, 60 * 60_000)
+    : tooMany(`scan-domain:${ip}`, 80, 60 * 60_000);
+  if (limited) {
     return reply(429, { status: "rate_limited", message: "Too many tries. Wait, then try again." });
   }
-  const { body, tenant } = await tenantOf(request);
   if (!tenant) return reply(401, { status: "unknown_host", message: "This PC is not known to TraKoRi Cloud yet." });
-  const action = String(body?.action || "status");
   try {
     if (action === "start") {
       const view = await startOfficeDomain(tenant, String(body?.domain || ""));
@@ -31,6 +35,23 @@ export async function POST(request: NextRequest) {
     if (action === "remove") {
       const view = await removeOfficeDomain(tenant);
       return reply(200, { status: "ok", sender: view });
+    }
+    if (action === "managed-from") {
+      const view = await saveManagedFrom(tenant, String(body?.local || body?.domain || ""), String(body?.display || ""));
+      return reply(200, { status: "ok", sender: view });
+    }
+    if (action === "from-display") {
+      const view = await saveFromDisplay(tenant, String(body?.display || ""));
+      return reply(200, { status: "ok", sender: view });
+    }
+    if (action === "managed-from-check") {
+      const checked = await checkManagedFrom(tenant, String(body?.local || body?.domain || ""));
+      return reply(200, { status: "ok", ...checked });
+    }
+    if (action === "smtp") {
+      const smtp = await officeSmtp(tenant);
+      const view = await senderView(tenant);
+      return reply(200, { status: "ok", sender: view, smtp });
     }
     const view = await senderView(tenant);
     return reply(200, { status: "ok", sender: view });

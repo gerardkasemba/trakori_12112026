@@ -932,7 +932,7 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         })
 
     @app.get("/scans", response_class=HTMLResponse)
-    def scans_page(request: Request, notice: str = "", bad: int = 0, tab: str = "") -> HTMLResponse:
+    def scans_page(request: Request, notice: str = "", bad: int = 0, tab: str = "", typed_from: str = "", typed_display: str = "") -> HTMLResponse:
         scanrelay.refresh_mail_events(hub().db)
         scan_rows = scans.library_rows(hub().db)
         people = []
@@ -1000,10 +1000,16 @@ def create_app(engine: Engine | None = None) -> FastAPI:
             "notice": notice,
             "notice_bad": bool(bad),
             "page_tab": tab if tab in ("inbox", "open", "closed") else "inbox",
+            "typed_from": typed_from,
+            "typed_display": typed_display,
         })
 
-    def _scans_redirect(note: str, bad: bool = False, tab: str = "") -> RedirectResponse:
+    def _scans_redirect(note: str, bad: bool = False, tab: str = "", typed_from: str = "", typed_display: str = "") -> RedirectResponse:
         extra = f"&tab={quote(tab)}" if tab in ("inbox", "open", "closed") else ""
+        if typed_from:
+            extra += f"&typed_from={quote(typed_from)}"
+        if typed_display:
+            extra += f"&typed_display={quote(typed_display)}"
         return RedirectResponse(f"/scans?notice={quote(note)}&bad={1 if bad else 0}{extra}", status_code=303)
 
     def _signed_in(response: Response, db) -> Response:
@@ -1400,6 +1406,15 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         note, bad = scanmode.self_test(hub().db)
         return _scans_redirect(note, bad, "closed")
 
+    @app.post("/scans/closed/test")
+    def scans_closed_test(test_email: str = Form("")) -> RedirectResponse:
+        from .scanrelay import ScanRelayError, send_test_scan
+        try:
+            note, bad = send_test_scan(hub().db, test_email), False
+        except ScanRelayError as exc:
+            note, bad = str(exc), True
+        return _scans_redirect(note, bad, "closed")
+
     @app.post("/scans/mail/resend")
     def scans_mail_resend() -> RedirectResponse:
         count = hub().db.retry_failed_scan_mail()
@@ -1442,6 +1457,49 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         except ScanRelayError as exc:
             note, bad = str(exc), True
         return _scans_redirect(note, bad, "closed")
+
+    @app.post("/scans/managed-from")
+    def scans_managed_from(managed_from: str = Form(""), from_display: str = Form("")) -> RedirectResponse:
+        from .scanrelay import ScanRelayError, domain_action
+        if "@" in managed_from:
+            return _scans_redirect(
+                "Enter only the name before @, using letters, numbers, dots, or hyphens, such as frontdesk.",
+                True, "closed", managed_from, from_display,
+            )
+        try:
+            sender = domain_action(hub().db, "managed-from", local=managed_from, display=from_display)
+            address = str(sender.get("fromAddress") or sender.get("managedAddress") or "the TraKoRi address")
+            shown = str(sender.get("fromDisplay") or from_display or "this office")
+            note, bad = f"Scans now go out as {shown} <{address}>.", False
+            return _scans_redirect(note, bad, "closed")
+        except ScanRelayError as exc:
+            return _scans_redirect(str(exc), True, "closed", managed_from, from_display)
+
+    @app.post("/scans/from-name")
+    def scans_from_name(from_display: str = Form("")) -> RedirectResponse:
+        from .scanrelay import ScanRelayError, domain_action
+        try:
+            sender = domain_action(hub().db, "from-display", display=from_display)
+            shown = str(sender.get("fromDisplay") or from_display or "this office")
+            note, bad = f"Recipients now see {shown}.", False
+        except ScanRelayError as exc:
+            note, bad = str(exc), True
+        return _scans_redirect(note, bad, "closed")
+
+    @app.post("/scans/managed-from/check")
+    def scans_managed_from_check(managed_from: str = Form(""), from_display: str = Form("")) -> RedirectResponse:
+        from .scanrelay import ScanRelayError, check_managed_from
+        if "@" in managed_from:
+            return _scans_redirect(
+                "Enter only the name before @, using letters, numbers, dots, or hyphens, such as frontdesk.",
+                True, "closed", managed_from, from_display,
+            )
+        try:
+            checked = check_managed_from(hub().db, managed_from)
+            note, bad = str(checked.get("message") or "That TraKoRi address could not be checked."), not bool(checked.get("available"))
+        except ScanRelayError as exc:
+            note, bad = str(exc), True
+        return _scans_redirect(note, bad, "closed", managed_from, from_display)
 
     def _accept_cert(printer: dict, accept: str) -> None:
         if str(accept or "") in {"1", "on", "true"}:

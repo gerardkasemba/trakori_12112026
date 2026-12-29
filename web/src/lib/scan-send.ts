@@ -6,7 +6,12 @@ import { siteUrl } from "@/lib/env";
 import {
   asRecords,
   cleanDomain,
+  cleanFromDisplay,
+  cleanManagedFrom,
   createResendDomain,
+  createResendSendingKey,
+  managedFromTakenBy,
+  officeManagedLocal,
   deleteResendDomain,
   getResendDomain,
   getResendEmail,
@@ -45,6 +50,9 @@ export type SenderView = {
   pendingStatus: DomainStatus;
   pendingRecords: DnsRecord[];
   managedAddress: string;
+  managedFrom: string;
+  managedDomain: string;
+  defaultManagedFrom: string;
   ready: boolean;
 };
 
@@ -60,10 +68,22 @@ type SenderRow = {
   domain_status: DomainStatus;
   dns_records: unknown;
   from_address: string;
+  managed_from?: string;
   pending_domain: string;
   pending_domain_id: string;
   pending_status: DomainStatus;
   pending_records: unknown;
+  smtp_key?: string;
+  smtp_key_id?: string;
+};
+
+export type OfficeSmtp = {
+  host: string;
+  port: string;
+  security: string;
+  user: string;
+  password: string;
+  reply: string;
 };
 
 function hashToken(token: string): string {
@@ -105,9 +125,13 @@ export async function tenantFromHost(request: { headers: Headers }, body: Record
     return { kind: "office", id: String(office.id), displayName: String(office.company_name || license.company_name || "Office"), replyTo: String(office.email || "") };
   }
   if (/^[0-9a-f]{64}$/.test(pcHash)) {
-    const { data: trial } = await admin.from("trials").select("pc_hash, email").eq("pc_hash", pcHash).maybeSingle();
+    const full = await admin.from("trials").select("pc_hash, email, company_name").eq("pc_hash", pcHash).maybeSingle();
+    const trial = full.error && /company_name|column|schema cache/i.test(full.error.message)
+      ? (await admin.from("trials").select("pc_hash, email").eq("pc_hash", pcHash).maybeSingle()).data
+      : full.data;
     if (!trial) return null;
-    return { kind: "pc", id: pcHash, displayName: "Office", replyTo: String(trial.email || "") };
+    const company = "company_name" in trial ? String(trial.company_name || "").trim() : "";
+    return { kind: "pc", id: pcHash, displayName: company || "Office", replyTo: String(trial.email || "") };
   }
   return null;
 }
@@ -122,6 +146,13 @@ export async function tenantFromOffice(userId: string): Promise<ScanTenant | nul
   return { kind: "office", id: String(office.id), displayName: String(office.company_name || "Office"), replyTo: String(office.email || "") };
 }
 
+function preferredDisplay(stored: string, tenantName: string): string {
+  const have = String(stored || "").trim();
+  const fallback = String(tenantName || "").trim() || "Office";
+  if (!have || have === "Office") return fallback;
+  return have;
+}
+
 async function loadSender(tenant: ScanTenant): Promise<SenderRow> {
   const admin = createAdminClient();
   const { data } = await admin
@@ -130,35 +161,162 @@ async function loadSender(tenant: ScanTenant): Promise<SenderRow> {
     .eq("tenant_kind", tenant.kind)
     .eq("tenant_id", tenant.id)
     .maybeSingle();
-  if (data) return data as SenderRow;
-  const inserted = await admin.from("scan_senders").insert({
-    tenant_kind: tenant.kind,
-    tenant_id: tenant.id,
-    display_name: tenant.displayName,
-    reply_to: tenant.replyTo,
-    send_mode: "managed",
-  }).select("*").single();
-  if (inserted.error || !inserted.data) throw new Error("The office sending record could not be saved.");
-  return inserted.data as SenderRow;
+  let row = data as SenderRow | null;
+  if (!row) {
+    const inserted = await admin.from("scan_senders").insert({
+      tenant_kind: tenant.kind,
+      tenant_id: tenant.id,
+      display_name: tenant.displayName,
+      reply_to: tenant.replyTo,
+      send_mode: "managed",
+    }).select("*").single();
+    if (inserted.error || !inserted.data) throw new Error("The office sending record could not be saved.");
+    row = inserted.data as SenderRow;
+  }
+  const display = preferredDisplay(row.display_name, tenant.displayName);
+  if (display !== row.display_name) {
+    await admin.from("scan_senders").update({ display_name: display }).eq("id", row.id);
+    row.display_name = display;
+  }
+  return row;
+}
+
+function officeManagedAddress(row: SenderRow, state: { managedFrom: string; managedDomain: string }): string {
+  return `${officeManagedLocal(row, state.managedFrom, state.managedDomain)}@${state.managedDomain}`;
+}
+
+async function loadSenderRows(): Promise<SenderRow[]> {
+  const admin = createAdminClient();
+  const full = await admin.from("scan_senders").select("*");
+  if (!full.error) return (full.data || []) as SenderRow[];
+  throw new Error("That TraKoRi address could not be checked.");
+}
+
+async function managedFromTaken(tenant: ScanTenant, local: string, state: { managedFrom: string; managedDomain: string }): Promise<boolean> {
+  const row = await loadSender(tenant);
+  const rows = await loadSenderRows();
+  return managedFromTakenBy(rows, row.id, local, state.managedFrom, state.managedDomain);
+}
+
+export async function checkManagedFrom(tenant: ScanTenant, raw: string): Promise<{ available: boolean; address: string; message: string }> {
+  const state = await resendState();
+  if (!state.ready) throw new Error("TraKoRi has not set up Resend yet.");
+  const local = cleanManagedFrom(raw, state.managedDomain);
+  if (!local) throw new Error("Enter only the name before @, using letters, numbers, dots, or hyphens, such as frontdesk.");
+  const address = `${local}@${state.managedDomain}`;
+  if (await managedFromTaken(tenant, local, state)) {
+    return { available: false, address, message: `Another office already uses ${address}. Choose a different name.` };
+  }
+  return { available: true, address, message: `${address} is available.` };
+}
+
+export async function officeSmtp(tenant: ScanTenant): Promise<OfficeSmtp> {
+  const [row, view, state] = await Promise.all([loadSender(tenant), senderView(tenant), resendState()]);
+  if (!state.ready) throw new Error("TraKoRi has not set up Resend yet.");
+  let password = String(row.smtp_key || "").trim();
+  if (!password) {
+    const probe = await createAdminClient().from("scan_senders").select("smtp_key").eq("id", row.id).maybeSingle();
+    if (probe.error && /smtp_key|column|schema cache/i.test(probe.error.message)) {
+      throw new Error("The office SMTP key could not be saved. Run the scan SMTP migration, then try again.");
+    }
+    password = String(probe.data?.smtp_key || "").trim();
+  }
+  if (!password) {
+    const domainId = view.sendMode === "native" ? String(row.resend_domain_id || "") : String(state.managedDomainId || "");
+    const created = await createResendSendingKey(`scan-${tenant.kind}-${tenant.id}`, domainId);
+    const saved = await createAdminClient().from("scan_senders").update({
+      smtp_key: created.token,
+      smtp_key_id: created.id,
+    }).eq("id", row.id);
+    if (saved.error) {
+      throw new Error(/smtp_key|column|schema cache/i.test(saved.error.message)
+        ? "The office SMTP key could not be saved. Run the scan SMTP migration, then try again."
+        : "The office SMTP key could not be saved.");
+    }
+    password = created.token;
+  }
+  return {
+    host: "smtp.resend.com",
+    port: "587",
+    security: "STARTTLS",
+    user: "resend",
+    password,
+    reply: view.fromAddress || view.managedAddress,
+  };
 }
 
 export async function senderView(tenant: ScanTenant): Promise<SenderView> {
   const [row, state] = await Promise.all([loadSender(tenant), resendState()]);
   const native = row.send_mode === "native" && row.domain_status === "verified" && row.domain;
+  const managedAddress = officeManagedAddress(row, state);
   return {
     sendMode: native ? "native" : "managed",
     domain: row.domain,
     domainStatus: row.domain_status,
     dnsRecords: asRecords(row.dns_records),
-    fromAddress: native ? (row.from_address || `scans@${row.domain}`) : state.managedAddress,
-    fromDisplay: row.display_name || tenant.displayName,
+    fromAddress: native ? (row.from_address || `scans@${row.domain}`) : managedAddress,
+    fromDisplay: preferredDisplay(row.display_name, tenant.displayName),
     replyTo: row.reply_to || tenant.replyTo,
     pendingDomain: row.pending_domain,
     pendingStatus: row.pending_status,
     pendingRecords: asRecords(row.pending_records),
-    managedAddress: state.managedAddress,
+    managedAddress,
+    managedFrom: officeManagedLocal(row, state.managedFrom, state.managedDomain),
+    managedDomain: state.managedDomain,
+    defaultManagedFrom: state.managedFrom,
     ready: state.ready,
   };
+}
+
+export async function saveFromDisplay(tenant: ScanTenant, raw: string): Promise<SenderView> {
+  const name = cleanFromDisplay(raw);
+  if (!name) throw new Error("Enter the name recipients should see, such as the office name.");
+  const row = await loadSender(tenant);
+  const saved = await createAdminClient().from("scan_senders").update({
+    display_name: name,
+    reply_to: tenant.replyTo || row.reply_to,
+    updated_at: new Date().toISOString(),
+  }).eq("id", row.id);
+  if (saved.error) throw new Error("That From name could not be saved.");
+  return senderView(tenant);
+}
+
+export async function saveManagedFrom(tenant: ScanTenant, raw: string, display = ""): Promise<SenderView> {
+  const state = await resendState();
+  if (!state.ready) throw new Error("TraKoRi has not set up Resend yet.");
+  const local = cleanManagedFrom(raw, state.managedDomain);
+  if (!local) throw new Error("Enter only the name before @, using letters, numbers, dots, or hyphens, such as frontdesk.");
+  const row = await loadSender(tenant);
+  const chosen = local === state.managedFrom ? "" : local;
+  const admin = createAdminClient();
+  if (chosen && await managedFromTaken(tenant, local, state)) {
+    throw new Error(`Another office already uses ${local}@${state.managedDomain}. Choose a different name.`);
+  }
+  const fromName = display ? cleanFromDisplay(display) : "";
+  if (display && !fromName) throw new Error("Enter the name recipients should see, such as the office name.");
+  const saved = await admin.from("scan_senders").update({
+    managed_from: chosen,
+    ...(fromName ? { display_name: fromName } : {}),
+    reply_to: tenant.replyTo || row.reply_to,
+    updated_at: new Date().toISOString(),
+  }).eq("id", row.id);
+  if (saved.error && /managed_from|column|schema cache/i.test(saved.error.message)) {
+    const fallback = await admin.from("scan_senders").update({
+      from_address: chosen ? `${local}@${state.managedDomain}` : "",
+      ...(fromName ? { display_name: fromName } : {}),
+      reply_to: tenant.replyTo || row.reply_to,
+      updated_at: new Date().toISOString(),
+    }).eq("id", row.id);
+    if (fallback.error) throw new Error("That TraKoRi address could not be saved.");
+    return senderView(tenant);
+  }
+  if (saved.error) {
+    if (/duplicate|unique/i.test(saved.error.message)) {
+      throw new Error("Another office already uses that TraKoRi address. Choose a different name.");
+    }
+    throw new Error("That TraKoRi address could not be saved.");
+  }
+  return senderView(tenant);
 }
 
 export async function startOfficeDomain(tenant: ScanTenant, rawDomain: string): Promise<SenderView> {
@@ -183,7 +341,6 @@ export async function startOfficeDomain(tenant: ScanTenant, rawDomain: string): 
       pending_domain_id: created.id,
       pending_status: created.status === "verified" ? "verified" : "pending",
       pending_records: created.records,
-      display_name: tenant.displayName,
       reply_to: tenant.replyTo || row.reply_to,
       updated_at: new Date().toISOString(),
     }).eq("id", row.id);
@@ -200,7 +357,6 @@ export async function startOfficeDomain(tenant: ScanTenant, rawDomain: string): 
       pending_domain_id: "",
       pending_status: "not_started",
       pending_records: [],
-      display_name: tenant.displayName,
       reply_to: tenant.replyTo || row.reply_to,
       updated_at: new Date().toISOString(),
     }).eq("id", row.id);

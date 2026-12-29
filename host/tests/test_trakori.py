@@ -1987,6 +1987,13 @@ class ScanBookTests(unittest.TestCase):
         self.assertIn("Copier mail settings", scans.text)
         self.assertIn("saving it here, and emailing it", scans.text)
         self.assertIn("Office sending domain", scans.text)
+        self.assertIn("TraKoRi sending address", scans.text)
+        self.assertIn('name="managed_from"', scans.text)
+        self.assertIn("Check this address", scans.text)
+        self.assertIn('name="from_display"', scans.text)
+        self.assertIn("From name", scans.text)
+        self.assertIn("Send a test scan", scans.text)
+        self.assertIn('name="test_email"', scans.text)
         self.assertIn("You can add more than one email. Separate each address with a comma.", scans.text)
         self.assertIn("data-mail-list", scans.text)
         self.assertNotIn("Office mailbox", scans.text)
@@ -6954,6 +6961,30 @@ class ScanRelayTests(unittest.TestCase):
         self.assertIn("the username is trakori", scans.text)
         self.assertIn(sender, scans.text)
         self.assertNotIn("Office mailbox", scans.text)
+
+    def test_checking_a_trakori_address_keeps_the_typed_name(self):
+        checked = self.client.post(
+            "/scans/managed-from/check",
+            data={"managed_from": "frontdesk", "from_display": "Front Desk"},
+            follow_redirects=True,
+        )
+        self.assertIn('value="frontdesk"', checked.text)
+        self.assertIn('value="Front Desk"', checked.text)
+        refused = self.client.post(
+            "/scans/managed-from/check",
+            data={"managed_from": "scan@trakori.com", "from_display": "Front Desk"},
+            follow_redirects=True,
+        )
+        self.assertIn('value="scan@trakori.com"', refused.text)
+        self.assertIn("Enter only the name before @", refused.text)
+
+    def test_closed_relay_can_test_a_scan_email(self):
+        page = self.client.get("/scans?tab=closed")
+        self.assertIn("Send a test scan", page.text)
+        bad = self.client.post("/scans/closed/test", data={"test_email": "not-an-email"}, follow_redirects=True)
+        self.assertIn("Enter an email address", bad.text)
+        preview = self.client.post("/scans/closed/test", data={"test_email": "alex@office.local"}, follow_redirects=True)
+        self.assertIn("does not send the test scan", preview.text)
 
     def test_scan_mail_accepts_the_copier_sign_in(self):
         import asyncio

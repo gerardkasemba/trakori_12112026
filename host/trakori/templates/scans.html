@@ -24,7 +24,7 @@
         <span class="inline-flex items-center rounded-full bg-raised border border-line text-muted px-2 py-0.5 text-[11px] font-semibold">TraKoRi address</span>
         {% endif %}
       </div>
-      <p class="text-sm text-muted mt-2">Verify your office domain under <span class="text-ink font-medium">Closed relay</span> to send from your own address instead.</p>
+      <p class="text-sm text-muted mt-2">{% if scan_mail.sendMode == "native" %}This office domain is verified.{% else %}Change the TraKoRi address under <span class="text-ink font-medium">Closed relay</span>, or verify your office domain to send from your own.{% endif %}</p>
     </div>
     <div class="bg-surface border border-line rounded-2xl p-5">
       <div class="text-[11px] uppercase tracking-wide text-muted mb-2.5">Fully supported machines</div>
@@ -320,8 +320,41 @@
     <div class="bg-surface border border-line rounded-2xl p-5 space-y-5">
       <div>
         <h2 class="text-base font-semibold text-ink">Closed relay</h2>
-        <p class="text-sm text-muted mt-0.5 max-w-3xl">The copier sends the scan to this PC. TraKoRi saves it in that person's inbox here and emails it. {% if scan_mail.fromAddress or scan_mail.managedAddress %}Right now it sends as <span class="text-ink font-medium">{{ scan_mail.fromDisplay or "this office" }} &lt;{{ scan_mail.fromAddress or scan_mail.managedAddress }}&gt;</span>.{% endif %} {% if scan_mail.sendMode == "native" %}This office domain is verified.{% else %}Verify your domain below to use your own.{% endif %}</p>
+        <p class="text-sm text-muted mt-0.5 max-w-3xl">The copier sends the scan to this PC. TraKoRi saves it in that person's inbox here and emails it. {% if scan_mail.fromAddress or scan_mail.managedAddress %}Right now it sends as <span class="text-ink font-medium">{{ scan_mail.fromDisplay or "this office" }} &lt;{{ scan_mail.fromAddress or scan_mail.managedAddress }}&gt;</span>.{% endif %} {% if scan_mail.sendMode == "native" %}This office domain is verified.{% else %}Choose the TraKoRi address below, or verify your domain to use your own.{% endif %}</p>
       </div>
+
+      {% if scan_mail.sendMode != "native" %}
+      <form method="post" action="/scans/managed-from">
+        <div class="rounded-xl border border-line p-4">
+          <h3 class="text-sm font-semibold text-ink">TraKoRi sending address</h3>
+          <p class="text-xs text-muted mt-0.5 mb-3">If this office does not have its own domain yet, choose the name before @{{ scan_mail.managedDomain or "trakori.com" }}. Type only that name. Recipients see the From name below.</p>
+          <label class="block text-sm text-muted mb-3">From name
+            <input name="from_display" value="{{ typed_display or scan_mail.fromDisplay or '' }}" placeholder="Office name" autocomplete="organization" class="mt-1 w-full max-w-md bg-surface border border-line rounded-lg px-3 py-2 text-sm text-ink placeholder:text-muted">
+          </label>
+          <label class="block text-sm text-muted mb-1">Name
+            <span class="mt-1 flex max-w-md items-center gap-2">
+              <input name="managed_from" value="{{ typed_from or scan_mail.managedFrom or scan_mail.defaultManagedFrom or 'scan' }}" placeholder="{{ scan_mail.defaultManagedFrom or 'scan' }}" autocomplete="off" spellcheck="false" class="w-full bg-surface border border-line rounded-lg px-3 py-2 text-sm text-ink placeholder:text-muted">
+              <span class="text-sm text-ink whitespace-nowrap">@{{ scan_mail.managedDomain or "trakori.com" }}</span>
+            </span>
+          </label>
+          <div class="mt-3 flex gap-2 flex-wrap">
+            <button class="rounded-lg border border-line bg-raised text-ink px-3 py-2 text-sm font-semibold hover:border-accent" type="submit" formaction="/scans/managed-from/check">Check this address</button>
+            <button class="rounded-lg bg-accent text-accent-ink px-3 py-2 text-sm font-semibold hover:bg-accent-dark" type="submit">Save this address</button>
+          </div>
+        </div>
+      </form>
+      {% else %}
+      <form method="post" action="/scans/from-name">
+        <div class="rounded-xl border border-line p-4">
+          <h3 class="text-sm font-semibold text-ink">From name</h3>
+          <p class="text-xs text-muted mt-0.5 mb-3">Recipients see this name on the scan email.</p>
+          <label class="block text-sm text-muted mb-1">From name
+            <input name="from_display" value="{{ scan_mail.fromDisplay or '' }}" placeholder="Office name" autocomplete="organization" class="mt-1 w-full max-w-md bg-surface border border-line rounded-lg px-3 py-2 text-sm text-ink placeholder:text-muted">
+          </label>
+          <button class="mt-3 rounded-lg bg-accent text-accent-ink px-3 py-2 text-sm font-semibold hover:bg-accent-dark" type="submit">Save From name</button>
+        </div>
+      </form>
+      {% endif %}
 
       <form method="post" action="/scans/domain">
         <div class="rounded-xl border border-line p-4">
@@ -434,6 +467,16 @@
         </div>
       </form>
       <p class="text-xs text-muted">Check this PC looks at the saved port and firewall. Save closed relay first. It cannot see the office router.</p>
+      <form method="post" action="/scans/closed/test" class="mt-4">
+        <div class="rounded-xl border border-line p-4">
+          <h3 class="text-sm font-semibold text-ink">Test scan</h3>
+          <p class="text-xs text-muted mt-0.5 mb-3">Send a test scan email to an address. This uses the same closed relay path as a copier scan.</p>
+          <label class="block text-sm text-muted mb-1">Email address
+            <input name="test_email" type="email" placeholder="name@company.com" autocomplete="off" class="w-full max-w-md bg-surface border border-line rounded-lg px-3 py-2 text-sm text-ink placeholder:text-muted">
+          </label>
+          <button class="mt-3 rounded-lg bg-accent text-accent-ink px-3 py-2 text-sm font-semibold hover:bg-accent-dark" type="submit">Send a test scan</button>
+        </div>
+      </form>
       {% if scan_defender_note %}<p class="text-xs text-muted">{{ scan_defender_note }}</p>{% endif %}
     </div>
   </div>

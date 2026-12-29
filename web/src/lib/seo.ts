@@ -6,7 +6,7 @@ export const SITE_TAGLINE = "Make every copier in the office just work";
 export const SITE_DESCRIPTION =
   "TraKoRi runs on one office computer and makes copiers of any brand print, scan to email, and share one address book.";
 
-export const PUBLIC_PATHS = ["/", "/about", "/pricing", "/join", "/office/signup"] as const;
+export const PUBLIC_PATHS = ["/", "/about", "/pricing", "/join", "/office/signup", "/field"] as const;
 
 const PRIVATE_ROBOTS = { index: false, follow: false } as const;
 

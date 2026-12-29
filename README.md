@@ -66,18 +66,28 @@ Printing never depends on the connection.
    | `SUPABASE_SERVICE_ROLE_KEY` | Same page, the service role / secret key. Server only |
    | `ACCESS_CODE_PEPPER` | `openssl rand -base64 48`. Never change it after launch |
    | `NEXT_PUBLIC_SITE_URL` | Your Vercel address |
-   | `NEXT_PUBLIC_DOWNLOAD_WINDOWS_URL` | Where `TraKoRi-Host-Setup.exe` is published |
-   | `NEXT_PUBLIC_DOWNLOAD_UNIX_URL` | Where `TraKoRi-Host.zip` is published. The zip contains the Mac and Linux installers. |
+   | `NEXT_PUBLIC_DOWNLOAD_WINDOWS_URL` | Optional upstream file for `TraKoRi-Host-Setup.exe`. The website download stays `/downloads/TraKoRi-Host-Setup.exe`. |
+   | `NEXT_PUBLIC_DOWNLOAD_UNIX_URL` | Optional upstream file for `TraKoRi-Host.zip`. The zip contains the Mac and Linux installers. |
+   | `NEXT_PUBLIC_DOWNLOAD_FIELD_WINDOWS_URL` | Optional upstream file for `TraKoRi-Field-Setup.exe`. This is the technician download, separate from the office installer. |
+   | `NEXT_PUBLIC_DOWNLOAD_FIELD_UNIX_URL` | Optional upstream file for `TraKoRi-Field.zip`. |
 
 3. Deploy.
 
 ### 3. Installers
 
-Publish `TraKoRi-Host-Setup.exe` and `TraKoRi-Host.zip` as GitHub release files (or Supabase
-Storage) and point the two download variables at them. They are not committed to the repository.
+Publish `TraKoRi-Host-Setup.exe` and `TraKoRi-Host.zip` as GitHub release files if the
+deployed site does not already have those builds. Customers download from this website:
+`/downloads/TraKoRi-Host-Setup.exe` and `/downloads/TraKoRi-Host.zip`. Those addresses keep
+working when you publish v1.0.1, v1.1.0, or v2.0.0. The installers are not committed to the
+repository.
 Build the Mac installer with `python hostsetup/pack.py` from `host/`. The Mac download is
 `TraKoRi-Host.pkg`, or `TraKoRi-Host.zip` which contains that installer and `TraKoRi-Host.sh`.
 The Python source and the packages stay inside the installer.
+
+The technician download is separate. Build it with `installer\build_field.ps1` and
+`python hostsetup/pack_field.py` from `host/`. Customers download the Field Tool from
+`/downloads/TraKoRi-Field-Setup.exe` and `/downloads/TraKoRi-Field.zip`. A technician does
+not install `TraKoRi-Host-Setup.exe`.
 
 ### 4. Point the host at your cloud
 

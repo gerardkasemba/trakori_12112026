@@ -743,6 +743,59 @@ def start(db: DB) -> None:
     threading.Thread(target=_listen_loop, args=(db,), name="trakori-scan-mail", daemon=True).start()
 
 
+def start_chosen(db: DB) -> None:
+    """Open only the saved scan port. The Field Tool uses this so it does not take the other port."""
+    global _listen_started
+    if simulate():
+        return
+    start_worker(db)
+    _reload.set()
+    if _listen_started:
+        return
+    _listen_started = True
+    threading.Thread(target=_listen_chosen, args=(db,), name="trakori-field-scan-mail", daemon=True).start()
+
+
+def _listen_chosen(db: DB) -> None:
+    from .scanmode import chosen_port, sync_firewall
+    while True:
+        _reload.clear()
+        port = chosen_port(db)
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            server = loop.run_until_complete(asyncio.start_server(
+                lambda r, w: _handle(r, w, db), "0.0.0.0", port,
+            ))
+        except OSError as exc:
+            log.warning("Scan mail could not use port %s: %s", port, exc)
+            db.set_setting("scan_port_active", "")
+            db.set_setting(
+                "scan_listen_error",
+                f"Port {port} is already in use. If TraKoRi for office is running on this PC, point the copier at that office host.",
+            )
+            loop.close()
+            _reload.wait(30)
+            continue
+        db.set_setting("scan_port_active", str(port))
+        db.set_setting("scan_listen_error", "")
+        sync_firewall(db, port, True)
+        log.info("Scan mail is listening on port %s", port)
+
+        async def until_reload(current=server) -> None:
+            while not _reload.is_set():
+                await asyncio.sleep(1)
+                if not current.sockets:
+                    break
+            current.close()
+            await current.wait_closed()
+
+        try:
+            loop.run_until_complete(until_reload())
+        finally:
+            loop.close()
+
+
 def _listen_loop(db: DB) -> None:
     from .scanmode import chosen_port, listening, port_order, sync_firewall
     while True:

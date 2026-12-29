@@ -1,16 +1,25 @@
-import { downloadUnixUrl, downloadWindowsUrl } from "@/lib/env";
+import { siteUrl } from "@/lib/env";
 import { reply } from "@/lib/host-api";
+import { loadSitePublic } from "@/lib/site-home";
 import { createAdminClient } from "@/lib/supabase/admin";
+
+function absoluteDownload(url: string): string {
+  if (url.startsWith("/")) return `${siteUrl()}${url}`;
+  return url;
+}
 
 export const dynamic = "force-dynamic";
 
 /** The installer version office PCs should download. No secrets. */
 export async function GET() {
-  const { data, error } = await createAdminClient().from("platform_settings").select("host_version").eq("id", 1).maybeSingle();
+  const [{ data, error }, site] = await Promise.all([
+    createAdminClient().from("platform_settings").select("host_version").eq("id", 1).maybeSingle(),
+    loadSitePublic(),
+  ]);
   const version = !error && data?.host_version ? String(data.host_version) : "";
   return reply(200, {
     version,
-    windows: downloadWindowsUrl(),
-    mac: downloadUnixUrl(),
+    windows: absoluteDownload(site.downloads.officeWindows),
+    mac: absoluteDownload(site.downloads.officeUnix),
   });
 }

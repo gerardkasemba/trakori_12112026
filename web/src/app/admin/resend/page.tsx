@@ -7,10 +7,14 @@ export const metadata: Metadata = { title: "Resend" };
 
 export default async function ResendPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const query = await searchParams;
-  const [state, senders] = await Promise.all([
+  const admin = createAdminClient();
+  const [state, fullSenders] = await Promise.all([
     resendState(),
-    createAdminClient().from("scan_senders").select("display_name, send_mode, domain, domain_status, reply_to, updated_at").order("updated_at", { ascending: false }).limit(50),
+    admin.from("scan_senders").select("display_name, send_mode, domain, domain_status, reply_to, managed_from, updated_at").order("updated_at", { ascending: false }).limit(50),
   ]);
+  const senders = fullSenders.error && /managed_from|column|schema cache/i.test(fullSenders.error.message)
+    ? await admin.from("scan_senders").select("display_name, send_mode, domain, domain_status, reply_to, updated_at").order("updated_at", { ascending: false }).limit(50)
+    : fullSenders;
   const schemaMissing = query.schema === "0" || !state.schema || Boolean(senders.error);
   return (
     <>
@@ -85,7 +89,7 @@ export default async function ResendPage({ searchParams }: { searchParams: Promi
         <p className="mt-1 text-sm text-muted">An office adds its own domain from TraKoRi on the office PC, or from the office account page. Until that domain is verified, TraKoRi keeps sending from the managed address.</p>
         <ul className="mt-4 space-y-2 text-sm">
           {(senders.data ?? []).map((row) => (
-            <li key={`${row.display_name}-${row.updated_at}`}>{row.display_name || "Office"} · {row.send_mode === "native" ? `own domain ${row.domain}` : "managed address"} · {row.domain_status.replace("_", " ")}</li>
+            <li key={`${row.display_name}-${row.updated_at}`}>{row.display_name || "Office"} · {row.send_mode === "native" ? `own domain ${row.domain}` : `${("managed_from" in row && row.managed_from) || state.managedFrom}@${state.managedDomain}`} · {row.domain_status.replace("_", " ")}</li>
           ))}
           {(senders.data ?? []).length === 0 ? <li className="text-muted">No office has opened scan sending yet.</li> : null}
         </ul>
