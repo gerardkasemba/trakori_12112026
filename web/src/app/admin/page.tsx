@@ -6,6 +6,7 @@ import { listInUse, listPayers } from "@/lib/paying";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { Dealer } from "@/lib/types";
 import { loadAppUsage } from "@/lib/app-usage";
+import { countFieldFeedback } from "@/lib/field-feedback";
 import { stripeReady } from "@/lib/stripe-rest";
 import { deleteFreeLicense, revokeFreeLicense } from "./catalog-actions";
 import { setDealerStatus } from "./actions";
@@ -24,7 +25,7 @@ export default async function AdminHome() {
   const admin = createAdminClient();
   const today = localDay();
   const soon = localDay(7);
-  const [{ data: dealerRows }, { count: officeCount }, { data: licenses }, trialResult, { count: planCount }, payers, inUse, licensed, usage] = await Promise.all([
+  const [{ data: dealerRows }, { count: officeCount }, { data: licenses }, trialResult, { count: planCount }, payers, inUse, licensed, usage, feedback] = await Promise.all([
     admin.from("dealers").select("id, company_name, email, status, created_at").order("created_at", { ascending: false }),
     admin.from("office_accounts").select("id", { count: "exact", head: true }),
     admin.from("licenses").select("id, status"),
@@ -34,6 +35,7 @@ export default async function AdminHome() {
     listInUse(),
     activeLicensePcs(),
     loadAppUsage(),
+    countFieldFeedback(),
   ]);
   const trials = (trialResult.error && /company_name|column|schema cache/i.test(trialResult.error.message)
     ? (await admin.from("trials").select("pc_hash, ends_on").order("ends_on")).data
@@ -95,6 +97,17 @@ export default async function AdminHome() {
           </dl>
         ) : (
           <p className="mt-3 text-sm text-muted">Run supabase/migrations/20261229000400_app_usage.sql in the Supabase SQL editor to start counting downloads and running apps.</p>
+        )}
+      </section>
+      <section className="card p-6">
+        <div className="flex flex-wrap items-baseline justify-between gap-3">
+          <h2 className="text-lg font-semibold">Field Tool feedback</h2>
+          <Link href="/admin/feedback" className="text-sm underline underline-offset-4">Read technician feedback</Link>
+        </div>
+        {feedback.schema ? (
+          <p className="mt-3 text-sm text-muted">{feedback.count} {feedback.count === 1 ? "note" : "notes"} from the Field Tool dashboard.</p>
+        ) : (
+          <p className="mt-3 text-sm text-muted">Run supabase/migrations/20261229000500_field_feedback.sql in the Supabase SQL editor to start receiving Field Tool feedback.</p>
         )}
       </section>
       <section className="card p-6">

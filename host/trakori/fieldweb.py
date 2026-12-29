@@ -12,6 +12,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from . import cloud, field
+from .field_feedback import FeedbackError, send_feedback
 from .field_notices import field_notices
 
 ROOT = Path(__file__).resolve().parent
@@ -127,6 +128,21 @@ def create_app() -> FastAPI:
     def agree() -> JSONResponse:
         accept_agreement()
         return JSONResponse({"ok": True, "agreed": True})
+
+    @app.post("/api/feedback")
+    def feedback(
+        name: str = Form(""),
+        email: str = Form(""),
+        message: str = Form(""),
+    ) -> JSONResponse:
+        blocked = _need_agreement()
+        if blocked:
+            return blocked
+        try:
+            note = send_feedback(name, email, message)
+        except FeedbackError as exc:
+            return _bad(str(exc))
+        return JSONResponse({"ok": True, "message": note})
 
     @app.post("/api/find")
     def find() -> JSONResponse:

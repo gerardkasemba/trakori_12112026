@@ -80,6 +80,9 @@
   .notice h2 { margin: 0 0 0.35rem; font-size: 1rem; }
   .notice p { margin: 0; color: var(--ink); line-height: 1.5; white-space: pre-wrap; }
   .notice + .notice { margin-top: 0.75rem; }
+  .feedback-call { background: var(--accent-soft); border-color: #cfd8c0; }
+  .feedback-call h2 { font-size: 1.2rem; }
+  textarea.fld { min-height: 9rem; resize: vertical; }
   .eyebrow { margin: 0 0 .45rem; font-size: 11px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); }
   h1 { margin: 0; font-size: 1.85rem; line-height: 1.15; }
   .lead { color: var(--muted); margin: 0.55rem 0 0; line-height: 1.5; }
@@ -190,6 +193,7 @@
       <button type="button" data-page="book"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg#book"/></svg>Address book</button>
       <button type="button" data-page="smtp"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg#mail"/></svg>Scan to email</button>
       <button type="button" data-page="find"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg#search"/></svg>Find copiers</button>
+      <button type="button" data-page="feedback"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg#chat"/></svg>Feedback</button>
     </nav>
     <div class="side-foot">Local on this laptop</div>
   </aside>
@@ -219,9 +223,15 @@
             <p class="eyebrow">Free standalone tool</p>
             <h1>Move a copier's address book &amp; scan-to-email</h1>
             <p class="lead">Build or edit the address book and scan-to-email on this laptop. Find a copier when you need to pull or send. This stays on this computer. No account is needed.</p>
-            <p class="trust">Passwords you type stay on this laptop. Nothing is uploaded.</p>
+            <p class="trust">Passwords you type stay on this laptop. Feedback is sent only if you choose Leave feedback.</p>
           </div>
         </div>
+        <section class="card feedback-call">
+          <p class="eyebrow">Feedback</p>
+          <h2>Leave us feedback</h2>
+          <p class="page-lead">Tell us what worked, what broke, and what brand quirk tripped you up. Only the note you type is sent. Passwords, the address book, and copier settings stay on this laptop.</p>
+          <button class="btn btn-accent" type="button" data-page="feedback">Leave feedback</button>
+        </section>
         <section class="card">
           <div class="eyebrow">Fully supported machines</div>
           <div class="chips">{{BRANDS}}</div>
@@ -560,11 +570,34 @@
           </div>
         </section>
       </section>
+
+      <section id="page-feedback" class="hide">
+        <div class="page-head">
+          <div>
+            <h1 class="page-title">Leave us feedback</h1>
+            <p class="page-lead">This is an early build. Tell us what worked, what broke, and what you wish the Field Tool did. Only this note is sent.</p>
+          </div>
+        </div>
+        <form class="card" id="feedbackForm">
+          <div class="smtp-grid">
+            <label class="flbl">Your name · optional<input id="feedbackName" class="fld" maxlength="80" autocomplete="name"/></label>
+            <label class="flbl">Email · optional, if you want a reply<input id="feedbackEmail" class="fld" type="email" maxlength="120" autocomplete="email"/></label>
+          </div>
+          <label class="flbl" style="margin-top:0.85rem">Feedback<textarea id="feedbackMessage" class="fld" maxlength="2000" required placeholder="What worked, what broke, or what brand quirk tripped you up"></textarea></label>
+          <p class="small muted" style="margin:0.7rem 0 0">Passwords, the address book, and copier settings stay on this laptop.</p>
+          <div class="actions" style="margin-top:1rem">
+            <button class="btn btn-accent" id="feedbackSend" type="submit">Send feedback</button>
+          </div>
+          <div id="feedbackError" class="error hide"></div>
+          <div id="feedbackOk" class="ok hide"></div>
+        </form>
+      </section>
     </main>
     <footer>
       <div class="wrap">
         <img src="/static/trakori-logo.svg" alt="TraKoRi"/>
         <span>Field Tool · local on this laptop</span>
+        <button class="linkish dealer" type="button" data-page="feedback">Leave feedback</button>
       </div>
     </footer>
   </div>
@@ -809,7 +842,7 @@
     if (/admin username or password|login|sign in/i.test(message || "")) $(wrapId).classList.remove("hide");
   }
   function showPage(name) {
-    ["home", "book", "smtp", "find"].forEach((page) => {
+    ["home", "book", "smtp", "find", "feedback"].forEach((page) => {
       $("page-" + page).classList.toggle("hide", page !== name);
     });
     document.querySelectorAll("[data-page]").forEach((button) => button.classList.toggle("on", button.getAttribute("data-page") === name));
@@ -951,7 +984,7 @@
   fetch("/api/state").then((response) => response.json()).then((data) => {
     applyState(data);
     const hash = (location.hash || "").replace("#", "");
-    if (["book", "smtp", "find"].includes(hash)) showPage(hash);
+    if (["book", "smtp", "find", "feedback"].includes(hash)) showPage(hash);
     else showPage("home");
   }).catch(() => { renderBook(""); renderSmtp(); });
   $("findBtn").addEventListener("click", async () => {
@@ -1324,6 +1357,29 @@
     } finally {
       $("pushBtn").disabled = false;
       $("pushBtn").textContent = "Push & verify";
+    }
+  });
+  $("feedbackForm").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    showError("feedbackError", "");
+    $("feedbackOk").classList.add("hide");
+    $("feedbackSend").disabled = true;
+    $("feedbackSend").textContent = "Sending…";
+    const body = new FormData();
+    body.set("name", $("feedbackName").value.trim());
+    body.set("email", $("feedbackEmail").value.trim());
+    body.set("message", $("feedbackMessage").value.trim());
+    try {
+      const data = await post("/api/feedback", body);
+      $("feedbackMessage").value = "";
+      $("feedbackOk").textContent = data.message || "Thank you. Your feedback was sent.";
+      $("feedbackOk").classList.remove("hide");
+      toast("Feedback sent");
+    } catch (err) {
+      showError("feedbackError", err.message);
+    } finally {
+      $("feedbackSend").disabled = false;
+      $("feedbackSend").textContent = "Send feedback";
     }
   });
   $("openBtn").addEventListener("click", () => $("openFile").click());

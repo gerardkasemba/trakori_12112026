@@ -15,6 +15,7 @@ const { PUBLIC_PATHS, absoluteUrl, pageMetadata } = await import("../src/lib/seo
 const { cleanDownloadUrl, homepageOf } = await import("../src/lib/site-home");
 const { customerDownloadUrl, latestReleaseUrl, websiteDownload } = await import("../src/lib/downloads");
 const { appKind, cleanInstallId, downloadPlatform, runPlatform } = await import("../src/lib/app-usage");
+const { cleanFeedbackEmail, cleanFeedbackMessage, cleanFeedbackName, cleanFeedbackPlatform } = await import("../src/lib/field-feedback");
 
 test("access codes look like TK-XXXX-XXXX-XXXX and are unique", () => {
   const seen = new Set<string>();
@@ -525,6 +526,17 @@ test("download and running counts accept only known apps and install ids", () =>
   assert.equal(cleanInstallId("AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA"), "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
   assert.equal(cleanInstallId("short"), "");
   assert.equal(cleanInstallId("not a hash"), "");
+});
+
+test("Field Tool feedback keeps a short name, a real email, and a real note", () => {
+  assert.equal(cleanFeedbackName("  Pat Tech  "), "Pat Tech");
+  assert.equal(cleanFeedbackEmail(""), "");
+  assert.equal(cleanFeedbackEmail("pat@example.com"), "pat@example.com");
+  assert.equal(cleanFeedbackEmail("not-an-email"), null);
+  assert.equal(cleanFeedbackMessage("  The Kyocera pull worked.  "), "The Kyocera pull worked.");
+  assert.equal(cleanFeedbackPlatform("windows"), "windows");
+  assert.equal(cleanFeedbackPlatform("mac"), "mac");
+  assert.equal(cleanFeedbackPlatform("unix"), "");
 });
 
 test("the Field homepage keeps the current container and the technician download", () => {

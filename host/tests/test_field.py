@@ -170,6 +170,11 @@ class FieldPageTests(unittest.TestCase):
         self.assertIn('class="brand"', page.text)
         self.assertIn("Fully supported machines", page.text)
         self.assertIn('id="fieldNotices"', page.text)
+        self.assertIn("Leave us feedback", page.text)
+        self.assertIn("Leave feedback", page.text)
+        self.assertIn('id="page-feedback"', page.text)
+        self.assertIn('data-page="feedback"', page.text)
+        self.assertIn("Send feedback", page.text)
         self.assertIn("Kyocera", page.text)
         self.assertIn("FUJIFILM", page.text)
         self.assertIn("Open profile", page.text)
@@ -401,6 +406,29 @@ class FieldPageTests(unittest.TestCase):
         state = self.client.get("/api/state")
         self.assertEqual(state.status_code, 200)
         self.assertIsInstance(state.json().get("notices"), list)
+
+    def test_feedback_needs_a_note_and_stays_off_the_copier(self):
+        from unittest.mock import patch
+
+        short = self.client.post("/api/feedback", data={"name": "Pat", "email": "", "message": "ok"})
+        self.assertEqual(short.status_code, 400)
+        self.assertIn("Write a little more", short.json()["message"])
+        bad_email = self.client.post("/api/feedback", data={
+            "name": "Pat", "email": "not-an-email", "message": "The Kyocera pull worked.",
+        })
+        self.assertEqual(bad_email.status_code, 400)
+        self.assertIn("email address", bad_email.json()["message"])
+        with patch("trakori.fieldweb.send_feedback", return_value="Thank you. Your feedback was sent.") as sent:
+            saved = self.client.post("/api/feedback", data={
+                "name": "Pat",
+                "email": "pat@example.com",
+                "message": "The Kyocera pull worked. Ricoh SMTP still needs a retry.",
+            })
+        self.assertEqual(saved.status_code, 200)
+        self.assertTrue(saved.json()["ok"])
+        self.assertIn("Thank you", saved.json()["message"])
+        sent.assert_called_once_with("Pat", "pat@example.com", "The Kyocera pull worked. Ricoh SMTP still needs a retry.")
+        self.assertNotIn("password", saved.text.lower())
 
     def test_the_field_install_id_stays_on_this_laptop(self):
         from trakori.appseen import field_install_id, report
