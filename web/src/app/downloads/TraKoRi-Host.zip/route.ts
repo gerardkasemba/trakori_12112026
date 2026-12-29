@@ -10,5 +10,7 @@ export async function GET() {
     upstream: officeUnixUpstream(),
     contentType: "application/zip",
     missing: "The office Mac and Linux download is not available yet.",
+    app: "office",
+    platform: "unix",
   });
 }

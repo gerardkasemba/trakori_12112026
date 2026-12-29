@@ -19,10 +19,10 @@ export async function generateMetadata({
     return {
       ...pageMetadata({
         title: "TraKoRi Field Tool",
-        description: "Download the free TraKoRi Field Tool. A copier technician runs it on their own laptop to pull an address book and scan-to-email settings, then save or push them.",
+        description: "A free tool made by a copier tech. Download the TraKoRi Field Tool, pull an address book and scan-to-email settings, then save or push them.",
         path: "/",
       }),
-      title: { absolute: "TraKoRi Field Tool · For technicians" },
+      title: { absolute: "TraKoRi, a free tool, made by a copier tech" },
     };
   }
   return {

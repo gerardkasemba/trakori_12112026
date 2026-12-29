@@ -37,7 +37,8 @@ Printing never depends on the connection.
 
 1. Create a project (Pro plan for real customers; free projects pause after a week idle).
 2. Run `supabase/migrations/20261211000000_dealer_cloud.sql`: paste it in the SQL editor, or use
-   `supabase link` and `supabase db push`.
+   `supabase link` and `supabase db push`. Then run each later file in `supabase/migrations`,
+   including `20261229000400_app_usage.sql` so the admin can see downloads and running apps.
 3. **Authentication › URL configuration**: Site URL = your Vercel address
    (for example `https://trakori.vercel.app`); add `https://YOUR-DOMAIN/auth/confirm` to the
    redirect URLs.

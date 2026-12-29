@@ -1393,10 +1393,21 @@ class Engine:
 
     def _heal_loop(self) -> None:
         ticks = 0
+        try:
+            from . import appseen
+            appseen.report("office")
+        except Exception:
+            log.exception("Could not report that this office PC is running")
         while not self._heal_stop.wait(15):
+            ticks += 1
+            if ticks % 60 == 0:
+                try:
+                    from . import appseen
+                    appseen.report("office")
+                except Exception:
+                    log.exception("Could not report that this office PC is running")
             if self.office_other:
                 continue
-            ticks += 1
             try:
                 self.note_presence(fresh=True)
             except Exception:

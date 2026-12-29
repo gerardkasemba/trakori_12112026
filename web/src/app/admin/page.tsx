@@ -5,6 +5,7 @@ import { activeLicensePcs } from "@/lib/office-license";
 import { listInUse, listPayers } from "@/lib/paying";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { Dealer } from "@/lib/types";
+import { loadAppUsage } from "@/lib/app-usage";
 import { stripeReady } from "@/lib/stripe-rest";
 import { deleteFreeLicense, revokeFreeLicense } from "./catalog-actions";
 import { setDealerStatus } from "./actions";
@@ -23,7 +24,7 @@ export default async function AdminHome() {
   const admin = createAdminClient();
   const today = localDay();
   const soon = localDay(7);
-  const [{ data: dealerRows }, { count: officeCount }, { data: licenses }, trialResult, { count: planCount }, payers, inUse, licensed] = await Promise.all([
+  const [{ data: dealerRows }, { count: officeCount }, { data: licenses }, trialResult, { count: planCount }, payers, inUse, licensed, usage] = await Promise.all([
     admin.from("dealers").select("id, company_name, email, status, created_at").order("created_at", { ascending: false }),
     admin.from("office_accounts").select("id", { count: "exact", head: true }),
     admin.from("licenses").select("id, status"),
@@ -32,6 +33,7 @@ export default async function AdminHome() {
     listPayers(),
     listInUse(),
     activeLicensePcs(),
+    loadAppUsage(),
   ]);
   const trials = (trialResult.error && /company_name|column|schema cache/i.test(trialResult.error.message)
     ? (await admin.from("trials").select("pc_hash, ends_on").order("ends_on")).data
@@ -67,6 +69,34 @@ export default async function AdminHome() {
           </Link>
         ))}
       </dl>
+      <section className="card p-6">
+        <div className="flex flex-wrap items-baseline justify-between gap-3">
+          <h2 className="text-lg font-semibold">Apps</h2>
+          <Link href="/admin/apps" className="text-sm underline underline-offset-4">See downloads and running apps</Link>
+        </div>
+        {usage.schema ? (
+          <dl className="mt-4 grid grid-cols-2 gap-4 md:grid-cols-4">
+            <div>
+              <dt className="text-sm text-muted">Office downloads</dt>
+              <dd className="mt-1 font-display text-2xl font-semibold">{usage.downloads.office}</dd>
+            </div>
+            <div>
+              <dt className="text-sm text-muted">Field Tool downloads</dt>
+              <dd className="mt-1 font-display text-2xl font-semibold">{usage.downloads.field}</dd>
+            </div>
+            <div>
+              <dt className="text-sm text-muted">Office running now</dt>
+              <dd className="mt-1 font-display text-2xl font-semibold">{usage.running.office}</dd>
+            </div>
+            <div>
+              <dt className="text-sm text-muted">Field Tool running now</dt>
+              <dd className="mt-1 font-display text-2xl font-semibold">{usage.running.field}</dd>
+            </div>
+          </dl>
+        ) : (
+          <p className="mt-3 text-sm text-muted">Run supabase/migrations/20261229000400_app_usage.sql in the Supabase SQL editor to start counting downloads and running apps.</p>
+        )}
+      </section>
       <section className="card p-6">
         <h2 className="text-lg font-semibold">Keys in use</h2>
         {inUse.length === 0 ? <p className="mt-3 text-sm text-muted">No key has been entered on a PC yet.</p> : (

@@ -10,5 +10,7 @@ export async function GET() {
     upstream: fieldWindowsUpstream(),
     contentType: "application/octet-stream",
     missing: "The Field Tool Windows download is not available yet.",
+    app: "field",
+    platform: "windows",
   });
 }

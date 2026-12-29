@@ -92,6 +92,21 @@ def _field_data_dir() -> None:
     os.environ["TRAKORI_DATA_DIR"] = str(root)
 
 
+def _start_field_seen() -> None:
+    """Keep reporting while the Field Tool is open. A missed report waits for the next try."""
+    def loop() -> None:
+        import time
+        from . import appseen
+        while True:
+            try:
+                appseen.report("field")
+            except Exception:
+                logging.getLogger("trakori").info("Field Tool running report was not sent")
+            time.sleep(300)
+
+    threading.Thread(target=loop, daemon=True).start()
+
+
 def _run_field() -> None:
     import time
     import webbrowser
@@ -107,6 +122,7 @@ def _run_field() -> None:
     if port != 8080:
         logging.getLogger("trakori").info("Port 8080 is already in use. The Field Tool is opening on %s", url)
     app = create_app()
+    _start_field_seen()
     if not show_window():
         uvicorn.run(app, host="127.0.0.1", port=port, log_level="info")
         return

@@ -6,7 +6,7 @@
 {% set scan_people = scan_people or [] %}
 {% set scan_counts = scan_counts or {} %}
 {% set page_tab = page_tab if page_tab in ["inbox", "open", "closed"] else "inbox" %}
-{% set supported_brands = ["Kyocera", "Canon", "Ricoh", "HP", "Lexmark", "Toshiba", "Copystar", "UTAX", "Triumph-Adler", "Savin", "Lanier", "Gestetner", "Nashuatec", "Rex-Rotary", "Infotec", "FUJIFILM"] %}
+{% set supported_brands = ["Kyocera", "Canon", "Ricoh", "HP", "Xerox", "Lexmark", "Toshiba", "Copystar", "UTAX", "Triumph-Adler", "Savin", "Lanier", "Gestetner", "Nashuatec", "Rex-Rotary", "Infotec", "FUJIFILM"] %}
 <section class="w-full">
   <div class="mb-5">
     <h1 class="text-2xl font-bold text-ink">Scan to email</h1>
@@ -36,7 +36,7 @@
         </span>
         {% endfor %}
       </div>
-      <p class="text-xs text-muted mt-2.5">TraKoRi can read and write the mail settings on these machines, then point them here for closed relay. A Xerox address book is fully supported. Other copiers can still send a scan if their mail settings are typed on the copier.</p>
+      <p class="text-xs text-muted mt-2.5">TraKoRi can read and write the mail settings on these machines, then point them here for closed relay. Other copiers can still send a scan if their mail settings are typed on the copier.</p>
     </div>
   </div>
 

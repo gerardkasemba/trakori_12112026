@@ -14,6 +14,7 @@ const { knownBrand, sameBrand } = await import("../src/lib/driver-brands");
 const { PUBLIC_PATHS, absoluteUrl, pageMetadata } = await import("../src/lib/seo");
 const { cleanDownloadUrl, homepageOf } = await import("../src/lib/site-home");
 const { customerDownloadUrl, latestReleaseUrl, websiteDownload } = await import("../src/lib/downloads");
+const { appKind, cleanInstallId, downloadPlatform, runPlatform } = await import("../src/lib/app-usage");
 
 test("access codes look like TK-XXXX-XXXX-XXXX and are unique", () => {
   const seen = new Set<string>();
@@ -509,6 +510,31 @@ test("the office homepage stays the default and download links stay on this site
     customerDownloadUrl("https://github.com/gerardkasemba/trakori_12112026/releases/latest/download/TraKoRi-Host-Setup.exe", "/downloads/TraKoRi-Host-Setup.exe"),
     "/downloads/TraKoRi-Host-Setup.exe",
   );
+});
+
+test("download and running counts accept only known apps and install ids", () => {
+  assert.equal(appKind("office"), "office");
+  assert.equal(appKind("field"), "field");
+  assert.equal(appKind("dealer"), "");
+  assert.equal(downloadPlatform("windows"), "windows");
+  assert.equal(downloadPlatform("unix"), "unix");
+  assert.equal(downloadPlatform("mac"), "");
+  assert.equal(runPlatform("mac"), "mac");
+  assert.equal(runPlatform("linux"), "linux");
+  assert.equal(cleanInstallId("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"), "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+  assert.equal(cleanInstallId("AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA"), "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+  assert.equal(cleanInstallId("short"), "");
+  assert.equal(cleanInstallId("not a hash"), "");
+});
+
+test("the Field homepage keeps the current container and the technician download", () => {
+  const page = readFileSync(new URL("../src/components/field-home.tsx", import.meta.url), "utf8");
+  assert.match(page, /max-w-6xl/);
+  assert.match(page, /Hi, I&apos;m Gerard/);
+  assert.match(page, /Download the Field Tool/);
+  assert.match(page, /TraKoRi-Field-Setup\.exe/);
+  assert.match(page, /TraKoRi-Field\.zip/);
+  assert.match(page, /linkedin\.com\/in\/gerard-kasemba-9374a367/);
 });
 
 test("a check-in may include separate black and color counts", () => {

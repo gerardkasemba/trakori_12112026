@@ -402,6 +402,16 @@ class FieldPageTests(unittest.TestCase):
         self.assertEqual(state.status_code, 200)
         self.assertIsInstance(state.json().get("notices"), list)
 
+    def test_the_field_install_id_stays_on_this_laptop(self):
+        from trakori.appseen import field_install_id, report
+
+        first = field_install_id()
+        second = field_install_id()
+        self.assertEqual(first, second)
+        self.assertEqual(len(first), 32)
+        self.assertTrue((Path(os.environ["TRAKORI_DATA_DIR"]) / "field-install-id").is_file())
+        report("field")
+
     def test_a_public_address_is_refused(self):
         bad = self.client.post("/api/connect", data={
             "ip": "8.8.8.8", "brand": "Canon", "username": "admin", "password": "",

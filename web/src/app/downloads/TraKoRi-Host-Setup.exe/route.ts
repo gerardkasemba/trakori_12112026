@@ -10,5 +10,7 @@ export async function GET() {
     upstream: officeWindowsUpstream(),
     contentType: "application/octet-stream",
     missing: "The office Windows download is not available yet.",
+    app: "office",
+    platform: "windows",
   });
 }

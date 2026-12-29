@@ -2001,6 +2001,7 @@ class ScanBookTests(unittest.TestCase):
         self.assertNotIn("TraKoRi offers two kinds of scanning", scans.text)
         self.assertIn("Kyocera", scans.text)
         self.assertIn("Toshiba", scans.text)
+        self.assertIn("Xerox", scans.text)
         for brand in ("Copystar", "UTAX", "Triumph-Adler", "Savin", "Lanier", "Gestetner", "Nashuatec", "Rex-Rotary", "Infotec", "FUJIFILM"):
             self.assertIn(brand, scans.text)
         book = self.client.get("/address-book")
