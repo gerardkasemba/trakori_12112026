@@ -1,10 +1,22 @@
 import type { Metadata } from "next";
 import { FieldHome } from "@/components/field-home";
 import { OfficeHome } from "@/components/office-home";
+import { getSession } from "@/lib/dealer";
+import { officeSiteOpen } from "@/lib/office-gate";
 import { SITE_DESCRIPTION, SITE_NAME, SITE_TAGLINE, pageMetadata } from "@/lib/seo";
 import { homepageOf, loadSitePublic } from "@/lib/site-home";
 
 export const dynamic = "force-dynamic";
+
+async function shownHomepage(previewRaw: string | undefined) {
+  const site = await loadSitePublic();
+  const preview = previewRaw === "field" || previewRaw === "office" ? homepageOf(previewRaw) : "";
+  if (preview === "office" && !officeSiteOpen(site.homepage)) {
+    const session = await getSession();
+    if (!session?.isAdmin) return { site, homepage: site.homepage };
+  }
+  return { site, homepage: preview || site.homepage };
+}
 
 export async function generateMetadata({
   searchParams,
@@ -12,9 +24,7 @@ export async function generateMetadata({
   searchParams: Promise<Record<string, string | undefined>>;
 }): Promise<Metadata> {
   const query = await searchParams;
-  const site = await loadSitePublic();
-  const preview = query.preview === "field" || query.preview === "office" ? query.preview : "";
-  const homepage = preview || site.homepage;
+  const { homepage } = await shownHomepage(query.preview);
   if (homepage === "field") {
     return {
       ...pageMetadata({
@@ -41,9 +51,7 @@ export default async function Home({
   searchParams: Promise<Record<string, string | undefined>>;
 }) {
   const query = await searchParams;
-  const site = await loadSitePublic();
-  const preview = query.preview === "field" || query.preview === "office" ? homepageOf(query.preview) : "";
-  const homepage = preview || site.homepage;
+  const { site, homepage } = await shownHomepage(query.preview);
   if (homepage === "field") return <FieldHome downloads={site.downloads} />;
   return <OfficeHome downloads={site.downloads} />;
 }

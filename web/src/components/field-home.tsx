@@ -65,8 +65,8 @@ export function FieldHome({ downloads }: { downloads: SiteDownloads }) {
               </p>
               <p className="text-base leading-relaxed text-ink/80">
                 It works across the brands most of us touch every day, Kyocera, Canon, Ricoh, HP, Xerox, Lexmark,
-                Toshiba and their families. There&apos;s a bigger version for dealers and offices too, but
-                <span className="font-semibold text-ink"> the Field Tool is free and always will be.</span>
+                Toshiba and their families.
+                <span className="font-semibold text-ink"> The Field Tool is free and always will be.</span>
               </p>
             </div>
             <div>
@@ -112,8 +112,7 @@ export function FieldHome({ downloads }: { downloads: SiteDownloads }) {
         <section id="download" className="scroll-mt-20 py-14">
           <h2 className="mb-2 text-2xl font-bold tracking-tight text-ink">Download the Field Tool</h2>
           <p className="mb-7 max-w-2xl text-base leading-relaxed text-ink/70">
-            This is the technician download, it runs on your laptop. An office that wants TraKoRi on a
-            computer that stays on uses the office installer instead.
+            This is the technician download, it runs on your laptop.
           </p>
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="rounded-2xl border border-line bg-card p-6">

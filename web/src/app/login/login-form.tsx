@@ -5,7 +5,7 @@ import { useActionState } from "react";
 import { Field, FormMessage, SubmitButton } from "@/components/form";
 import { signIn, type AuthState } from "./actions";
 
-export function LoginForm({ next, notice, office }: { next: string; notice?: string; office?: boolean }) {
+export function LoginForm({ next, notice, office, officeOpen = true }: { next: string; notice?: string; office?: boolean; officeOpen?: boolean }) {
   const [state, action] = useActionState<AuthState, FormData>(signIn, {});
   return (
     <form action={action} className="space-y-4">
@@ -21,15 +21,17 @@ export function LoginForm({ next, notice, office }: { next: string; notice?: str
         <Link href="/forgot" className="underline underline-offset-4">
           Forgot password
         </Link>
-        {office ? (
-          <Link href="/office/signup" className="underline underline-offset-4">
-            Create an office account
-          </Link>
-        ) : (
-          <Link href="/join" className="underline underline-offset-4">
-            Become a dealer
-          </Link>
-        )}
+        {officeOpen ? (
+          office ? (
+            <Link href="/office/signup" className="underline underline-offset-4">
+              Create an office account
+            </Link>
+          ) : (
+            <Link href="/join" className="underline underline-offset-4">
+              Become a dealer
+            </Link>
+          )
+        ) : null}
       </div>
     </form>
   );

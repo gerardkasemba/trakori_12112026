@@ -13,6 +13,7 @@ const { clientAddress, resetLimits, tooMany } = await import("../src/lib/rate-li
 const { knownBrand, sameBrand } = await import("../src/lib/driver-brands");
 const { PUBLIC_PATHS, absoluteUrl, pageMetadata } = await import("../src/lib/seo");
 const { cleanDownloadUrl, homepageOf } = await import("../src/lib/site-home");
+const { isOfficeDownloadPath, isOfficePublicPath, officeSiteOpen, publicPathsFor } = await import("../src/lib/office-gate");
 const { customerDownloadUrl, latestReleaseUrl, websiteDownload } = await import("../src/lib/downloads");
 const { appKind, cleanInstallId, downloadPlatform, runPlatform } = await import("../src/lib/app-usage");
 const { cleanFeedbackEmail, cleanFeedbackMessage, cleanFeedbackName, cleanFeedbackPlatform } = await import("../src/lib/field-feedback");
@@ -487,6 +488,27 @@ test("public pages have a canonical path and private pages stay out of search", 
   assert.equal(typeof image === "object" && image && "url" in image ? image.url : image, "/opengraph-image");
   const hidden = pageMetadata({ title: "Admin", description: "Admin", path: "/admin", index: false });
   assert.deepEqual(hidden.robots, { index: false, follow: false });
+});
+
+test("when the Field homepage is active, office pages and downloads stay closed", () => {
+  assert.equal(officeSiteOpen("office"), true);
+  assert.equal(officeSiteOpen("field"), false);
+  assert.deepEqual([...publicPathsFor("office")], ["/", "/about", "/pricing", "/join", "/office/signup", "/field"]);
+  assert.deepEqual([...publicPathsFor("field")], ["/", "/field"]);
+  assert.equal(isOfficePublicPath("/about"), true);
+  assert.equal(isOfficePublicPath("/pricing"), true);
+  assert.equal(isOfficePublicPath("/join"), true);
+  assert.equal(isOfficePublicPath("/office/login"), true);
+  assert.equal(isOfficePublicPath("/office/signup"), true);
+  assert.equal(isOfficePublicPath("/dashboard"), true);
+  assert.equal(isOfficePublicPath("/account"), true);
+  assert.equal(isOfficeDownloadPath("/downloads/TraKoRi-Host-Setup.exe"), true);
+  assert.equal(isOfficeDownloadPath("/downloads/TraKoRi-Host.zip"), true);
+  assert.equal(isOfficePublicPath("/downloads/TraKoRi-Host-Setup.exe"), true);
+  assert.equal(isOfficePublicPath("/field"), false);
+  assert.equal(isOfficePublicPath("/downloads/TraKoRi-Field-Setup.exe"), false);
+  assert.equal(isOfficePublicPath("/admin"), false);
+  assert.equal(isOfficePublicPath("/login"), false);
 });
 
 test("the office homepage stays the default and download links stay on this site or http", () => {

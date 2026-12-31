@@ -4,15 +4,18 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Logo } from "@/components/logo";
 
-const links = [
+const officeLinks = [
   { href: "/about", label: "About" },
   { href: "/pricing", label: "Pricing" },
   { href: "/field", label: "Field Tool" },
   { href: "/office/login", label: "Office sign in" },
 ];
 
-export function SiteHeader() {
+const fieldLinks = [{ href: "/field", label: "Field Tool" }];
+
+export function SiteHeader({ officeOpen = true }: { officeOpen?: boolean }) {
   const [open, setOpen] = useState(false);
+  const links = officeOpen ? officeLinks : fieldLinks;
 
   useEffect(() => {
     document.body.style.overflow = open ? "hidden" : "";
@@ -41,9 +44,11 @@ export function SiteHeader() {
                 {link.label}
               </Link>
             ))}
-            <Link href="/login" className="btn btn-secondary ml-1">
-              Dealer sign in
-            </Link>
+            {officeOpen ? (
+              <Link href="/login" className="btn btn-secondary ml-1">
+                Dealer sign in
+              </Link>
+            ) : null}
           </nav>
           <button
             type="button"
@@ -87,9 +92,11 @@ export function SiteHeader() {
                   {link.label}
                 </Link>
               ))}
-              <Link href="/login" className="btn btn-primary mt-2" onClick={() => setOpen(false)}>
-                Dealer sign in
-              </Link>
+              {officeOpen ? (
+                <Link href="/login" className="btn btn-primary mt-2" onClick={() => setOpen(false)}>
+                  Dealer sign in
+                </Link>
+              ) : null}
             </div>
           </nav>
         </div>

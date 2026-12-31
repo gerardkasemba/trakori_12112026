@@ -17,9 +17,10 @@ export async function GET() {
     loadSitePublic(),
   ]);
   const version = !error && data?.host_version ? String(data.host_version) : "";
+  const officeOpen = site.homepage !== "field";
   return reply(200, {
     version,
-    windows: absoluteDownload(site.downloads.officeWindows),
-    mac: absoluteDownload(site.downloads.officeUnix),
+    windows: officeOpen ? absoluteDownload(site.downloads.officeWindows) : "",
+    mac: officeOpen ? absoluteDownload(site.downloads.officeUnix) : "",
   });
 }

@@ -1,13 +1,20 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ImageResponse } from "next/og";
+import { currentHomepage } from "@/lib/homepage-flag";
 import { SITE_DESCRIPTION, SITE_NAME, SITE_TAGLINE } from "@/lib/seo";
 
-export const alt = `${SITE_NAME} · ${SITE_TAGLINE}`;
+export const alt = SITE_NAME;
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
 export default async function OpenGraphImage() {
+  const field = (await currentHomepage()) === "field";
+  const headline = field ? "A free tool, made by a copier tech." : `${SITE_TAGLINE}.`;
+  const detail = field
+    ? "Download the TraKoRi Field Tool, pull an address book and scan-to-email settings, then save or push them."
+    : SITE_DESCRIPTION;
+  const footerLeft = field ? "Field Tool · free · no account" : "One computer · every copier";
   const display = await readFile(join(process.cwd(), "node_modules/@fontsource/space-grotesk/files/space-grotesk-latin-600-normal.woff"));
   return new ImageResponse(
     (
@@ -61,11 +68,11 @@ export default async function OpenGraphImage() {
             </div>
           </div>
           <div style={{ display: "flex", flexDirection: "column", gap: 22, maxWidth: 980 }}>
-            <div style={{ display: "flex", fontSize: 64, fontWeight: 600, lineHeight: 1.08, letterSpacing: -1.5 }}>{SITE_TAGLINE}.</div>
-            <div style={{ display: "flex", fontSize: 28, lineHeight: 1.35, color: "#545e6c" }}>{SITE_DESCRIPTION}</div>
+            <div style={{ display: "flex", fontSize: 64, fontWeight: 600, lineHeight: 1.08, letterSpacing: -1.5 }}>{headline}</div>
+            <div style={{ display: "flex", fontSize: 28, lineHeight: 1.35, color: "#545e6c" }}>{detail}</div>
           </div>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", color: "#3d5a2c", fontSize: 24 }}>
-            <div style={{ display: "flex" }}>One computer · every copier</div>
+            <div style={{ display: "flex" }}>{footerLeft}</div>
             <div style={{ display: "flex" }}>Kyocera · Canon · Ricoh · HP · Xerox</div>
           </div>
         </div>

@@ -48,7 +48,7 @@ export default async function SitePage({
 
       <section className="card space-y-4 p-6">
         <h2 className="text-lg font-semibold">Homepage</h2>
-        <p className="text-sm text-muted">The current office homepage is the default. Activate the Field Tool homepage when you want localhost:3000 to open on the technician page. Deactivate it to return to the office homepage.</p>
+        <p className="text-sm text-muted">The current office homepage is the default. Activate the Field Tool homepage when you want the public site to show only the technician pages and Field Tool downloads. While that homepage is active, office pages, office sign-in, and office downloads stay closed, even if someone types the address. Deactivate it to return to the office homepage.</p>
         <div className="grid gap-4 md:grid-cols-2">
           <div className="rounded-2xl border border-line p-5">
             <div className="flex items-center justify-between gap-3">
@@ -57,7 +57,7 @@ export default async function SitePage({
                 {homepage === "office" ? "Active" : "Inactive"}
               </span>
             </div>
-            <p className="mt-2 text-sm text-muted">The current homepage: one office computer, print, scan, and the address book.</p>
+            <p className="mt-2 text-sm text-muted">The office site: homepage, downloads, sign-in, pricing, and dealer pages.</p>
             <div className="mt-4 flex flex-wrap gap-2">
               {homepage === "office" ? null : (
                 <form action={saveHomepage}>

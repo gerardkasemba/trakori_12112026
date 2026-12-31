@@ -18,7 +18,7 @@ export default async function FieldPage() {
   const unix = site.downloads.fieldUnix;
   return (
     <>
-      <SiteHeader />
+      <SiteHeader officeOpen={site.homepage !== "field"} />
       <main className="mx-auto max-w-5xl px-6 py-12">
         <div className="overflow-hidden rounded-3xl border border-line bg-card">
           <img src="/field-download-hero.jpg" alt="TraKoRi Field Tool" className="w-full" />
@@ -26,7 +26,7 @@ export default async function FieldPage() {
             <p className="eyebrow">For technicians</p>
             <h1 className="mt-2 text-3xl font-semibold">TraKoRi Field Tool</h1>
             <p className="mt-3 max-w-2xl text-muted">
-              This is the free standalone download for a copier technician. It is a different program from the office installer.
+              This is the free standalone download for a copier technician.
               Open it on your laptop, accept the agreement, connect to one copier, pull the address book and scan-to-email settings, then save a file or push them to another copier.
             </p>
           </div>
@@ -34,7 +34,7 @@ export default async function FieldPage() {
         <div className="mt-8 grid gap-4 sm:grid-cols-2">
           <div className="rounded-2xl border border-line bg-card p-6">
             <div className="text-base font-semibold">Windows</div>
-            <p className="mt-2 text-sm text-muted">Download <span className="font-medium text-ink">TraKoRi-Field-Setup.exe</span>. Setup shows the TraKoRi logo and asks you to accept the agreement. The office PC uses TraKoRi-Host-Setup.exe.</p>
+            <p className="mt-2 text-sm text-muted">Download <span className="font-medium text-ink">TraKoRi-Field-Setup.exe</span>. Setup shows the TraKoRi logo and asks you to accept the agreement.</p>
             {windows ? (
               <a href={windows} className="btn btn-primary mt-4">Download TraKoRi-Field-Setup.exe</a>
             ) : (
@@ -51,9 +51,11 @@ export default async function FieldPage() {
             )}
           </div>
         </div>
-        <p className="mt-8 text-sm text-muted">
-          An office that wants TraKoRi on the computer that stays on should use the <Link href="/#office" className="underline underline-offset-4">office download</Link>.
-        </p>
+        {site.homepage !== "field" ? (
+          <p className="mt-8 text-sm text-muted">
+            An office that wants TraKoRi on the computer that stays on should use the <Link href="/#office" className="underline underline-offset-4">office download</Link>.
+          </p>
+        ) : null}
       </main>
     </>
   );
