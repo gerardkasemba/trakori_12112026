@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { addFieldNotice, deleteFieldNotice, saveDownloads, saveHomepage, setFieldNoticeActive } from "./actions";
+import { loadComingSoonEmails } from "@/lib/coming-soon";
 import { envDownloadHints, homepageOf, loadFieldNotices, savedDownloadUrls } from "@/lib/site-home";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -13,13 +14,14 @@ export default async function SitePage({
 }) {
   const query = await searchParams;
   const admin = createAdminClient();
-  const [{ data, error }, notices] = await Promise.all([
+  const [{ data, error }, notices, emails] = await Promise.all([
     admin
       .from("platform_settings")
       .select("homepage, download_office_windows, download_office_unix, download_field_windows, download_field_unix")
       .eq("id", 1)
       .maybeSingle(),
     loadFieldNotices(false),
+    loadComingSoonEmails(),
   ]);
   const schemaMissing = query.schema === "0" || Boolean(error) || !notices.schema;
   const homepage = homepageOf(data?.homepage);
@@ -33,11 +35,12 @@ export default async function SitePage({
       </div>
       {schemaMissing ? (
         <p className="rounded-lg border border-warn/40 bg-warn/10 px-4 py-3 text-sm">
-          This site still cannot see the homepage settings. In the Supabase project this site uses, open the SQL editor and run supabase/migrations/20261229000300_site_home.sql. Then refresh this page.
+          This site still cannot see the homepage settings. In the Supabase project this site uses, open the SQL editor and run supabase/migrations/20261229000300_site_home.sql and supabase/migrations/20261231000100_coming_soon.sql. Then refresh this page.
         </p>
       ) : null}
       {query.home === "office" ? <p role="status" className="rounded-lg border border-good/30 bg-good/5 px-4 py-3 text-sm text-good">The office homepage is active. That is the default page.</p> : null}
       {query.home === "field" ? <p role="status" className="rounded-lg border border-good/30 bg-good/5 px-4 py-3 text-sm text-good">The Field Tool homepage is active.</p> : null}
+      {query.home === "coming" ? <p role="status" className="rounded-lg border border-good/30 bg-good/5 px-4 py-3 text-sm text-good">The Coming Soon homepage is active.</p> : null}
       {query.downloads === "1" ? <p role="status" className="rounded-lg border border-good/30 bg-good/5 px-4 py-3 text-sm text-good">Download links saved.</p> : null}
       {query.bad === "1" ? <p className="rounded-lg border border-bad/30 bg-bad/5 px-4 py-3 text-sm text-bad">Use a full http or https address, or a path that starts with /.</p> : null}
       {query.notice === "1" ? <p role="status" className="rounded-lg border border-good/30 bg-good/5 px-4 py-3 text-sm text-good">The Field Tool notice is posted.</p> : null}
@@ -48,8 +51,8 @@ export default async function SitePage({
 
       <section className="card space-y-4 p-6">
         <h2 className="text-lg font-semibold">Homepage</h2>
-        <p className="text-sm text-muted">The current office homepage is the default. Activate the Field Tool homepage when you want the public site to show only the technician pages and Field Tool downloads. While that homepage is active, office pages, office sign-in, and office downloads stay closed, even if someone types the address. Deactivate it to return to the office homepage.</p>
-        <div className="grid gap-4 md:grid-cols-2">
+        <p className="text-sm text-muted">The current office homepage is the default. Activate the Field Tool homepage when you want the public site to show only the technician pages and Field Tool downloads. Activate Coming Soon when you want the public site to collect emails until launch. While Field Tool or Coming Soon is active, office pages, office sign-in, and office downloads stay closed, even if someone types the address. While Coming Soon is active, Field Tool pages and downloads stay closed too.</p>
+        <div className="grid gap-4 md:grid-cols-3">
           <div className="rounded-2xl border border-line p-5">
             <div className="flex items-center justify-between gap-3">
               <div className="text-base font-semibold">Office homepage</div>
@@ -91,7 +94,56 @@ export default async function SitePage({
               <Link href="/?preview=field" className="btn btn-secondary">Preview</Link>
             </div>
           </div>
+          <div className="rounded-2xl border border-line p-5">
+            <div className="flex items-center justify-between gap-3">
+              <div className="text-base font-semibold">Coming Soon homepage</div>
+              <span className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${homepage === "coming" ? "bg-good/10 text-good" : "bg-soft text-muted"}`}>
+                {homepage === "coming" ? "Active" : "Inactive"}
+              </span>
+            </div>
+            <p className="mt-2 text-sm text-muted">The pre-launch page: people leave an email, and you can see those emails here and on Waitlist.</p>
+            <div className="mt-4 flex flex-wrap gap-2">
+              {homepage === "coming" ? (
+                <form action={saveHomepage}>
+                  <input type="hidden" name="homepage" value="field" />
+                  <button type="submit" className="btn btn-secondary">Deactivate Coming Soon</button>
+                </form>
+              ) : (
+                <form action={saveHomepage}>
+                  <input type="hidden" name="homepage" value="coming" />
+                  <button type="submit" className="btn btn-primary">Activate Coming Soon</button>
+                </form>
+              )}
+              <Link href="/?preview=coming" className="btn btn-secondary">Preview</Link>
+            </div>
+          </div>
         </div>
+      </section>
+
+      <section className="card space-y-4 p-6">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold">Coming Soon emails</h2>
+            <p className="mt-1 text-sm text-muted">Emails people leave on the Coming Soon homepage.</p>
+          </div>
+          <Link href="/admin/waitlist" className="btn btn-secondary">Open waitlist</Link>
+        </div>
+        {!emails.schema ? (
+          <p className="rounded-lg border border-warn/40 bg-warn/10 px-4 py-3 text-sm">
+            This site still cannot save Coming Soon emails. In the Supabase project this site uses, open the SQL editor and run supabase/migrations/20261231000100_coming_soon.sql. Then refresh this page.
+          </p>
+        ) : emails.rows.length === 0 ? (
+          <p className="text-sm text-muted">No one has left an email yet.</p>
+        ) : (
+          <ul className="divide-y divide-line">
+            {emails.rows.slice(0, 8).map((row) => (
+              <li key={row.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
+                <span className="font-medium">{row.email}</span>
+                <span className="text-muted">{new Date(row.created_at).toLocaleString()}</span>
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
 
       <form action={saveDownloads} className="card space-y-4 p-6">

@@ -39,7 +39,8 @@ Printing never depends on the connection.
 2. Run `supabase/migrations/20261211000000_dealer_cloud.sql`: paste it in the SQL editor, or use
    `supabase link` and `supabase db push`. Then run each later file in `supabase/migrations`,
    including `20261229000400_app_usage.sql` so the admin can see downloads and running apps,
-   and `20261229000500_field_feedback.sql` so technicians can leave Field Tool feedback.
+   `20261229000500_field_feedback.sql` so technicians can leave Field Tool feedback,
+   and `20261231000100_coming_soon.sql` so the admin can show the Coming Soon homepage and see the emails people leave.
 3. **Authentication › URL configuration**: Site URL = your Vercel address
    (for example `https://trakori.vercel.app`); add `https://YOUR-DOMAIN/auth/confirm` to the
    redirect URLs.

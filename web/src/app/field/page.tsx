@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { SiteHeader } from "@/components/site-header";
+import { officeSiteOpen } from "@/lib/office-gate";
 import { loadSitePublic } from "@/lib/site-home";
 import { pageMetadata } from "@/lib/seo";
 
@@ -18,7 +19,7 @@ export default async function FieldPage() {
   const unix = site.downloads.fieldUnix;
   return (
     <>
-      <SiteHeader officeOpen={site.homepage !== "field"} />
+      <SiteHeader officeOpen={officeSiteOpen(site.homepage)} />
       <main className="mx-auto max-w-5xl px-6 py-12">
         <div className="overflow-hidden rounded-3xl border border-line bg-card">
           <img src="/field-download-hero.jpg" alt="TraKoRi Field Tool" className="w-full" />
@@ -51,7 +52,7 @@ export default async function FieldPage() {
             )}
           </div>
         </div>
-        {site.homepage !== "field" ? (
+        {officeSiteOpen(site.homepage) ? (
           <p className="mt-8 text-sm text-muted">
             An office that wants TraKoRi on the computer that stays on should use the <Link href="/#office" className="underline underline-offset-4">office download</Link>.
           </p>

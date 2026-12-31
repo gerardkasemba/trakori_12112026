@@ -25,7 +25,7 @@ export async function saveHomepage(form: FormData): Promise<void> {
     .eq("id", 1);
   if (error) back("schema=0");
   refreshSite();
-  back(homepage === "field" ? "home=field" : "home=office");
+  back(homepage === "field" ? "home=field" : homepage === "coming" ? "home=coming" : "home=office");
 }
 
 export async function saveDownloads(form: FormData): Promise<void> {

@@ -1,5 +1,6 @@
 import { siteUrl } from "@/lib/env";
 import { reply } from "@/lib/host-api";
+import { officeSiteOpen } from "@/lib/office-gate";
 import { loadSitePublic } from "@/lib/site-home";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -17,7 +18,7 @@ export async function GET() {
     loadSitePublic(),
   ]);
   const version = !error && data?.host_version ? String(data.host_version) : "";
-  const officeOpen = site.homepage !== "field";
+  const officeOpen = officeSiteOpen(site.homepage);
   return reply(200, {
     version,
     windows: officeOpen ? absoluteDownload(site.downloads.officeWindows) : "",

@@ -13,7 +13,9 @@ const { clientAddress, resetLimits, tooMany } = await import("../src/lib/rate-li
 const { knownBrand, sameBrand } = await import("../src/lib/driver-brands");
 const { PUBLIC_PATHS, absoluteUrl, pageMetadata } = await import("../src/lib/seo");
 const { cleanDownloadUrl, homepageOf } = await import("../src/lib/site-home");
-const { isOfficeDownloadPath, isOfficePublicPath, officeSiteOpen, publicPathsFor } = await import("../src/lib/office-gate");
+const { fieldSiteOpen, isFieldDownloadPath, isFieldPublicPath, isOfficeDownloadPath, isOfficePublicPath, officeSiteOpen, publicPathsFor } = await import("../src/lib/office-gate");
+const { cleanComingSoonEmail } = await import("../src/lib/coming-soon");
+const { COMING_SOON_LAUNCH_AT, comingSoonRemaining } = await import("../src/lib/coming-soon-launch");
 const { customerDownloadUrl, latestReleaseUrl, websiteDownload } = await import("../src/lib/downloads");
 const { appKind, cleanInstallId, downloadPlatform, runPlatform } = await import("../src/lib/app-usage");
 const { cleanFeedbackEmail, cleanFeedbackMessage, cleanFeedbackName, cleanFeedbackPlatform } = await import("../src/lib/field-feedback");
@@ -493,8 +495,13 @@ test("public pages have a canonical path and private pages stay out of search", 
 test("when the Field homepage is active, office pages and downloads stay closed", () => {
   assert.equal(officeSiteOpen("office"), true);
   assert.equal(officeSiteOpen("field"), false);
+  assert.equal(officeSiteOpen("coming"), false);
+  assert.equal(fieldSiteOpen("office"), true);
+  assert.equal(fieldSiteOpen("field"), true);
+  assert.equal(fieldSiteOpen("coming"), false);
   assert.deepEqual([...publicPathsFor("office")], ["/", "/about", "/pricing", "/join", "/office/signup", "/field"]);
   assert.deepEqual([...publicPathsFor("field")], ["/", "/field"]);
+  assert.deepEqual([...publicPathsFor("coming")], ["/"]);
   assert.equal(isOfficePublicPath("/about"), true);
   assert.equal(isOfficePublicPath("/pricing"), true);
   assert.equal(isOfficePublicPath("/join"), true);
@@ -509,12 +516,18 @@ test("when the Field homepage is active, office pages and downloads stay closed"
   assert.equal(isOfficePublicPath("/downloads/TraKoRi-Field-Setup.exe"), false);
   assert.equal(isOfficePublicPath("/admin"), false);
   assert.equal(isOfficePublicPath("/login"), false);
+  assert.equal(isFieldPublicPath("/field"), true);
+  assert.equal(isFieldDownloadPath("/downloads/TraKoRi-Field-Setup.exe"), true);
+  assert.equal(isFieldDownloadPath("/downloads/TraKoRi-Field.zip"), true);
+  assert.equal(isFieldPublicPath("/"), false);
+  assert.equal(isFieldPublicPath("/admin"), false);
 });
 
 test("the office homepage stays the default and download links stay on this site or http", () => {
   assert.equal(homepageOf(""), "office");
   assert.equal(homepageOf("office"), "office");
   assert.equal(homepageOf("field"), "field");
+  assert.equal(homepageOf("coming"), "coming");
   assert.equal(cleanDownloadUrl(""), "");
   assert.equal(cleanDownloadUrl("/downloads/TraKoRi-Field-Setup.exe"), "/downloads/TraKoRi-Field-Setup.exe");
   assert.equal(cleanDownloadUrl("https://example.com/TraKoRi-Host-Setup.exe"), "https://example.com/TraKoRi-Host-Setup.exe");
@@ -559,6 +572,37 @@ test("Field Tool feedback keeps a short name, a real email, and a real note", ()
   assert.equal(cleanFeedbackPlatform("windows"), "windows");
   assert.equal(cleanFeedbackPlatform("mac"), "mac");
   assert.equal(cleanFeedbackPlatform("unix"), "");
+});
+
+test("Coming Soon emails keep a real address", () => {
+  assert.equal(cleanComingSoonEmail("  Pat@Example.com  "), "pat@example.com");
+  assert.equal(cleanComingSoonEmail("not-an-email"), null);
+  assert.equal(cleanComingSoonEmail(""), null);
+});
+
+test("the Coming Soon countdown runs 30 days from December 31, 2026", () => {
+  assert.equal(new Date(COMING_SOON_LAUNCH_AT).toISOString(), "2027-01-30T05:00:00.000Z");
+  const start = comingSoonRemaining(Date.parse("2026-12-31T05:00:00.000Z"));
+  assert.equal(start.days, 30);
+  assert.equal(start.hours, 0);
+  assert.equal(start.done, false);
+  const later = comingSoonRemaining(Date.parse("2027-01-29T05:00:00.000Z"));
+  assert.equal(later.days, 1);
+  assert.equal(comingSoonRemaining(COMING_SOON_LAUNCH_AT).done, true);
+});
+
+test("the Coming Soon homepage keeps the current container and the notify form", () => {
+  const page = readFileSync(new URL("../src/components/coming-soon-home.tsx", import.meta.url), "utf8");
+  const form = readFileSync(new URL("../src/components/coming-soon-form.tsx", import.meta.url), "utf8");
+  assert.match(page, /max-w-6xl/);
+  assert.doesNotMatch(page, /max-w-3xl/);
+  assert.match(page, /Coming soon/);
+  assert.match(page, /Notify me|ComingSoonForm/);
+  assert.match(form, /ComingSoonCountdown/);
+  assert.match(form, /Get the launch email/);
+  assert.match(page, /linkedin\.com\/in\/gerard-kasemba-9374a367/);
+  assert.doesNotMatch(page, /—/);
+  assert.doesNotMatch(form, /—/);
 });
 
 test("the Field homepage keeps the current container and the technician download", () => {

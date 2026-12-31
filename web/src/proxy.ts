@@ -1,24 +1,46 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { currentHomepage } from "@/lib/homepage-flag";
-import { isOfficeDownloadPath, isOfficePublicPath, officeClosedDownloadMessage, officeSiteOpen } from "@/lib/office-gate";
+import {
+  fieldClosedDownloadMessage,
+  isFieldDownloadPath,
+  isFieldPublicPath,
+  isOfficeDownloadPath,
+  isOfficePublicPath,
+  officeClosedDownloadMessage,
+  fieldSiteOpen,
+  officeSiteOpen,
+} from "@/lib/office-gate";
 import { updateSession } from "@/lib/supabase/proxy";
 
 const PRIVATE = ["/dashboard", "/admin", "/account"];
 
+function closed(message: string) {
+  return new NextResponse(message, {
+    status: 404,
+    headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" },
+  });
+}
+
+function homeRedirect(request: NextRequest) {
+  const home = request.nextUrl.clone();
+  home.pathname = "/";
+  home.search = "";
+  return NextResponse.redirect(home);
+}
+
 export async function proxy(request: NextRequest) {
   const { response, signedIn } = await updateSession(request);
   const path = request.nextUrl.pathname;
-  if (isOfficePublicPath(path) && !officeSiteOpen(await currentHomepage())) {
+  const homepage = await currentHomepage();
+  if (isOfficePublicPath(path) && !officeSiteOpen(homepage)) {
     if (isOfficeDownloadPath(path) || path.startsWith("/api/")) {
-      return new NextResponse(isOfficeDownloadPath(path) ? officeClosedDownloadMessage(path) : "Not found", {
-        status: 404,
-        headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" },
-      });
+      return closed(isOfficeDownloadPath(path) ? officeClosedDownloadMessage(path) : "Not found");
     }
-    const home = request.nextUrl.clone();
-    home.pathname = "/";
-    home.search = "";
-    return NextResponse.redirect(home);
+    return homeRedirect(request);
+  }
+  if (isFieldPublicPath(path) && !fieldSiteOpen(homepage)) {
+    if (isFieldDownloadPath(path)) return closed(fieldClosedDownloadMessage(path));
+    return homeRedirect(request);
   }
   if (!signedIn && PRIVATE.some((root) => path === root || path.startsWith(`${root}/`))) {
     const login = request.nextUrl.clone();

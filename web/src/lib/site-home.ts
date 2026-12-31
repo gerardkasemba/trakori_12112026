@@ -9,7 +9,7 @@ import {
 } from "@/lib/downloads";
 import { createAdminClient } from "@/lib/supabase/admin";
 
-export type HomepageKind = "office" | "field";
+export type HomepageKind = "office" | "field" | "coming";
 
 export type SiteDownloads = {
   officeWindows: string;
@@ -53,7 +53,9 @@ export function cleanDownloadUrl(raw: string): string | null {
 }
 
 export function homepageOf(raw: unknown): HomepageKind {
-  return raw === "field" ? "field" : "office";
+  if (raw === "field") return "field";
+  if (raw === "coming") return "coming";
+  return "office";
 }
 
 function fallbackDownloads(): SiteDownloads {

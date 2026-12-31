@@ -7,11 +7,16 @@ import "./globals.css";
 const FIELD_TITLE = "TraKoRi, a free tool, made by a copier tech";
 const FIELD_DESCRIPTION =
   "A free tool made by a copier tech. Download the TraKoRi Field Tool, pull an address book and scan-to-email settings, then save or push them.";
+const COMING_TITLE = "TraKoRi, coming soon";
+const COMING_DESCRIPTION =
+  "TraKoRi is a free tool for copier techs. Leave your email and we will tell you the moment it is ready.";
 
 export async function generateMetadata(): Promise<Metadata> {
-  const field = (await currentHomepage()) === "field";
-  const title = field ? FIELD_TITLE : `${SITE_NAME} · ${SITE_TAGLINE}`;
-  const description = field ? FIELD_DESCRIPTION : SITE_DESCRIPTION;
+  const homepage = await currentHomepage();
+  const field = homepage === "field";
+  const coming = homepage === "coming";
+  const title = coming ? COMING_TITLE : field ? FIELD_TITLE : `${SITE_NAME} · ${SITE_TAGLINE}`;
+  const description = coming ? COMING_DESCRIPTION : field ? FIELD_DESCRIPTION : SITE_DESCRIPTION;
   return {
     metadataBase: new URL(siteUrl()),
     title: { default: title, template: `%s · ${SITE_NAME}` },
@@ -21,8 +26,10 @@ export async function generateMetadata(): Promise<Metadata> {
     creator: "Gerard Kasemba",
     publisher: SITE_NAME,
     category: "business",
-    keywords: field
-      ? ["TraKoRi", "Field Tool", "copier technician", "scan to email", "copier address book", "Kyocera", "Canon", "Ricoh", "HP", "Xerox"]
+    keywords: coming
+      ? ["TraKoRi", "coming soon", "copier technician", "scan to email", "copier address book", "Kyocera", "Canon", "Ricoh", "HP", "Xerox"]
+      : field
+        ? ["TraKoRi", "Field Tool", "copier technician", "scan to email", "copier address book", "Kyocera", "Canon", "Ricoh", "HP", "Xerox"]
       : [
           "TraKoRi",
           "office copier software",

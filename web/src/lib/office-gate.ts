@@ -1,6 +1,6 @@
-type HomepageKind = "office" | "field";
+type HomepageKind = "office" | "field" | "coming";
 
-/** Public office pages, downloads, and APIs that close when the Field homepage is active. */
+/** Public office pages, downloads, and APIs that close when the Field or Coming Soon homepage is active. */
 const OFFICE_PREFIXES = [
   "/about",
   "/pricing",
@@ -18,15 +18,28 @@ const OFFICE_PREFIXES = [
   "/api/scan-file",
 ] as const;
 
+const FIELD_PREFIXES = [
+  "/field",
+  "/downloads/TraKoRi-Field-Setup.exe",
+  "/downloads/TraKoRi-Field.zip",
+] as const;
+
 export const OFFICE_PUBLIC_PATHS = ["/", "/about", "/pricing", "/join", "/office/signup", "/field"] as const;
 export const FIELD_PUBLIC_PATHS = ["/", "/field"] as const;
+export const COMING_PUBLIC_PATHS = ["/"] as const;
 
 export function officeSiteOpen(homepage: HomepageKind): boolean {
-  return homepage !== "field";
+  return homepage === "office";
+}
+
+export function fieldSiteOpen(homepage: HomepageKind): boolean {
+  return homepage !== "coming";
 }
 
 export function publicPathsFor(homepage: HomepageKind): readonly string[] {
-  return officeSiteOpen(homepage) ? OFFICE_PUBLIC_PATHS : FIELD_PUBLIC_PATHS;
+  if (homepage === "coming") return COMING_PUBLIC_PATHS;
+  if (homepage === "field") return FIELD_PUBLIC_PATHS;
+  return OFFICE_PUBLIC_PATHS;
 }
 
 export function isOfficeDownloadPath(path: string): boolean {
@@ -37,8 +50,22 @@ export function isOfficePublicPath(path: string): boolean {
   return OFFICE_PREFIXES.some((root) => path === root || path.startsWith(`${root}/`));
 }
 
+export function isFieldDownloadPath(path: string): boolean {
+  return path === "/downloads/TraKoRi-Field-Setup.exe" || path === "/downloads/TraKoRi-Field.zip";
+}
+
+export function isFieldPublicPath(path: string): boolean {
+  return FIELD_PREFIXES.some((root) => path === root || path.startsWith(`${root}/`));
+}
+
 export function officeClosedDownloadMessage(path: string): string {
   return path.endsWith(".zip")
     ? "The office Mac and Linux download is not available."
     : "The office Windows download is not available.";
+}
+
+export function fieldClosedDownloadMessage(path: string): string {
+  return path.endsWith(".zip")
+    ? "The Field Tool Mac and Linux download is not available."
+    : "The Field Tool Windows download is not available.";
 }

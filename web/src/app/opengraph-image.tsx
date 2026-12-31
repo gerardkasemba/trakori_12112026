@@ -9,12 +9,20 @@ export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
 export default async function OpenGraphImage() {
-  const field = (await currentHomepage()) === "field";
-  const headline = field ? "A free tool, made by a copier tech." : `${SITE_TAGLINE}.`;
-  const detail = field
-    ? "Download the TraKoRi Field Tool, pull an address book and scan-to-email settings, then save or push them."
-    : SITE_DESCRIPTION;
-  const footerLeft = field ? "Field Tool · free · no account" : "One computer · every copier";
+  const homepage = await currentHomepage();
+  const field = homepage === "field";
+  const coming = homepage === "coming";
+  const headline = coming
+    ? "Coming soon, for copier techs."
+    : field
+      ? "A free tool, made by a copier tech."
+      : `${SITE_TAGLINE}.`;
+  const detail = coming
+    ? "Leave your email and we will tell you the moment TraKoRi is ready."
+    : field
+      ? "Download the TraKoRi Field Tool, pull an address book and scan-to-email settings, then save or push them."
+      : SITE_DESCRIPTION;
+  const footerLeft = coming ? "Coming soon · notify me" : field ? "Field Tool · free · no account" : "One computer · every copier";
   const display = await readFile(join(process.cwd(), "node_modules/@fontsource/space-grotesk/files/space-grotesk-latin-600-normal.woff"));
   return new ImageResponse(
     (

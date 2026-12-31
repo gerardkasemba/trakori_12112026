@@ -21,6 +21,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       { href: "/admin", label: "Overview" },
       { href: "/admin/apps", label: "Apps" },
       { href: "/admin/feedback", label: "Feedback" },
+      { href: "/admin/waitlist", label: "Waitlist" },
       { href: "/admin/health", label: "Integration health" },
       { href: "/admin/dealers", label: "Dealers", badge: count || undefined },
     ],

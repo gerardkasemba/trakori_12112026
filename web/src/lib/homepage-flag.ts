@@ -1,4 +1,4 @@
-type HomepageKind = "office" | "field";
+type HomepageKind = "office" | "field" | "coming";
 
 /** Current public homepage. Missing settings keep the office homepage, the original default. */
 export async function currentHomepage(): Promise<HomepageKind> {
@@ -12,7 +12,9 @@ export async function currentHomepage(): Promise<HomepageKind> {
     });
     if (!answer.ok) return "office";
     const rows = (await answer.json()) as Array<{ homepage?: unknown }>;
-    return rows[0]?.homepage === "field" ? "field" : "office";
+    if (rows[0]?.homepage === "field") return "field";
+    if (rows[0]?.homepage === "coming") return "coming";
+    return "office";
   } catch {
     return "office";
   }
