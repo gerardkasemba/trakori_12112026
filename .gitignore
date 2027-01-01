@@ -32,6 +32,9 @@ web/public/downloads/
 .env.*
 !.env.example
 *.pem
+*.p12
+*.p8
+*.certSigningRequest
 supabase/.temp/
 
 # Local leftovers

@@ -288,7 +288,7 @@ export function OfficeHome({ downloads }: { downloads: SiteDownloads }) {
             <div className="rounded-2xl border border-line bg-card p-6">
               <div className="mb-1 text-base font-semibold text-ink">Mac &amp; Linux</div>
               <p className="text-sm leading-relaxed text-[var(--home-muted)]">
-                Download <span className="font-medium text-ink">TraKoRi-Field.zip</span>. On a Mac, open TraKoRi-Field.command. On Linux, run <code className="rounded bg-soft px-1.5 py-0.5 text-[12px] text-ink">bash TraKoRi-Field.sh</code>.
+                Download <span className="font-medium text-ink">TraKoRi-Field.zip</span>. On a Mac, open TraKoRi Field.app, or TraKoRi-Field.command if the app is not in the zip. On Linux, run <code className="rounded bg-soft px-1.5 py-0.5 text-[12px] text-ink">bash TraKoRi-Field.sh</code>.
               </p>
               {fieldUnix ? (
                 <a href={fieldUnix} className="mt-4 inline-flex items-center gap-1.5 rounded-lg border border-line bg-paper px-4 py-2 text-sm font-semibold text-ink hover:border-olive">

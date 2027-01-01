@@ -1,0 +1,209 @@
+"""Sign, notarize, and staple the Mac office installer and Field Tool.
+
+This runs on a Mac, including a GitHub Actions macOS runner. It reads the
+Developer ID certificates and Apple notarization login from the environment.
+It never prints those secrets.
+"""
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from hostsetup.pack import (  # noqa: E402
+    LINUX_OUT,
+    OUT,
+    PKG_OUT,
+    _linux_installer,
+    application_archive,
+    mac_wheels,
+    zip_bytes,
+    _host_pkg,
+)
+from hostsetup.pack_field import zip_bytes as field_zip_bytes  # noqa: E402
+
+FIELD_ZIP = ROOT / "website" / "TraKoRi-Field.zip"
+FIELD_APP = ROOT / "dist" / "TraKoRi Field.app"
+ENTITLEMENTS = ROOT / "installer" / "macos-entitlements.plist"
+
+
+def run(command: list[str], **kwargs) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(command, check=True, text=True, **kwargs)
+
+
+def need(name: str) -> str:
+    value = os.environ.get(name, "").strip()
+    if not value:
+        raise SystemExit(f"{name} is missing.")
+    return value
+
+
+def identities() -> tuple[str, str]:
+    listed = run(["security", "find-identity", "-v"], capture_output=True).stdout
+    application = next((line.split('"')[1] for line in listed.splitlines() if "Developer ID Application:" in line), "")
+    installer = next((line.split('"')[1] for line in listed.splitlines() if "Developer ID Installer:" in line), "")
+    if not application or not installer:
+        raise SystemExit("The Mac keychain does not have both Developer ID certificates.")
+    return application, installer
+
+
+def macho(path: Path) -> bool:
+    if not path.is_file() or path.is_symlink():
+        return False
+    try:
+        kind = run(["file", "-b", str(path)], capture_output=True).stdout
+    except (subprocess.CalledProcessError, FileNotFoundError, OSError):
+        return False
+    return "Mach-O" in kind
+
+
+def sign_macho(path: Path, identity: str) -> None:
+    run([
+        "codesign", "--force", "--timestamp", "--options", "runtime",
+        "--entitlements", str(ENTITLEMENTS),
+        "--sign", identity, str(path),
+    ])
+
+
+def sign_tree(folder: Path, identity: str) -> None:
+    files = sorted((path for path in folder.rglob("*") if macho(path)), key=lambda path: len(path.parts), reverse=True)
+    for path in files:
+        sign_macho(path, identity)
+
+
+def signed_wheels(identity: str) -> bytes:
+    raw = mac_wheels()
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+        archive_path = folder / "wheels.tgz"
+        archive_path.write_bytes(raw)
+        wheels = folder / "wheels"
+        wheels.mkdir()
+        with tarfile.open(archive_path, "r:gz") as archive:
+            archive.extractall(wheels, filter="fully_trusted")
+        for wheel in sorted(wheels.glob("*.whl")):
+            unpacked = folder / (wheel.stem + "-open")
+            unpacked.mkdir()
+            with zipfile.ZipFile(wheel) as packed:
+                packed.extractall(unpacked)
+            sign_tree(unpacked, identity)
+            rebuilt = folder / wheel.name
+            with zipfile.ZipFile(rebuilt, "w", compression=zipfile.ZIP_DEFLATED) as packed:
+                for path in unpacked.rglob("*"):
+                    if path.is_file():
+                        packed.write(path, path.relative_to(unpacked).as_posix())
+            wheel.write_bytes(rebuilt.read_bytes())
+        buf_path = folder / "signed-wheels.tgz"
+        with tarfile.open(buf_path, "w:gz") as archive:
+            for path in sorted(wheels.iterdir()):
+                if path.is_file():
+                    archive.add(path, arcname=path.name)
+        return buf_path.read_bytes()
+
+
+def notary_args() -> list[str]:
+    return [
+        "--key", need("APPLE_API_KEY_PATH"),
+        "--key-id", need("APPLE_API_KEY_ID"),
+        "--issuer", need("APPLE_API_ISSUER_ID"),
+    ]
+
+
+def notarize(path: Path, staple: bool = True) -> None:
+    result = subprocess.run(
+        ["xcrun", "notarytool", "submit", str(path), *notary_args(), "--wait"],
+        text=True,
+        capture_output=True,
+    )
+    sys.stdout.write(result.stdout)
+    sys.stderr.write(result.stderr)
+    if result.returncode != 0 or "status: Accepted" not in result.stdout:
+        raise SystemExit(f"Apple did not accept {path.name} for notarization.")
+    if staple:
+        run(["xcrun", "stapler", "staple", str(path)])
+
+
+def build_office(application: str, installer: str) -> None:
+    archive = application_archive()
+    pkg = _host_pkg(archive, signed_wheels(application))
+    unsigned = ROOT / "website" / "TraKoRi-Host-unsigned.pkg"
+    PKG_OUT.parent.mkdir(parents=True, exist_ok=True)
+    unsigned.write_bytes(pkg)
+    run(["productsign", "--sign", installer, "--timestamp", str(unsigned), str(PKG_OUT)])
+    unsigned.unlink(missing_ok=True)
+    notarize(PKG_OUT)
+    linux = _linux_installer(archive)
+    LINUX_OUT.write_bytes(linux)
+    OUT.write_bytes(zip_bytes(PKG_OUT.read_bytes(), linux))
+    print(PKG_OUT, PKG_OUT.stat().st_size)
+    print(OUT, OUT.stat().st_size)
+
+
+def build_field(application: str) -> None:
+    run([sys.executable, "-m", "PyInstaller", "--noconfirm", "TraKoRiFieldMac.spec"], cwd=ROOT)
+    if not FIELD_APP.is_dir():
+        raise SystemExit("The Field Tool Mac app was not built.")
+    sign_tree(FIELD_APP, application)
+    run([
+        "codesign", "--force", "--deep", "--timestamp", "--options", "runtime",
+        "--entitlements", str(ENTITLEMENTS),
+        "--sign", application, str(FIELD_APP),
+    ])
+    submit = ROOT / "website" / "TraKoRi-Field-notarize.zip"
+    submit.parent.mkdir(parents=True, exist_ok=True)
+    if submit.exists():
+        submit.unlink()
+    run(["ditto", "-c", "-k", "--keepParent", str(FIELD_APP), str(submit)])
+    notarize(submit, staple=False)
+    run(["xcrun", "stapler", "staple", str(FIELD_APP)])
+    submit.unlink(missing_ok=True)
+    stage = ROOT / "website" / "TraKoRi Field"
+    if stage.exists():
+        shutil.rmtree(stage)
+    stage.mkdir(parents=True)
+    run(["ditto", str(FIELD_APP), str(stage / "TraKoRi Field.app")])
+    unsigned = field_zip_bytes()
+    with tempfile.TemporaryDirectory() as tmp:
+        raw = Path(tmp) / "unsigned.zip"
+        raw.write_bytes(unsigned)
+        with zipfile.ZipFile(raw) as archive:
+            archive.extractall(Path(tmp) / "linux")
+        linux_root = Path(tmp) / "linux" / "TraKoRi Field"
+        for name in ("TraKoRi-Field.sh", "Read me.txt", "FIELD-EULA.txt"):
+            source = linux_root / name
+            if source.is_file():
+                shutil.copy2(source, stage / name)
+    (stage / "Read me.txt").write_text(
+        "TraKoRi Field Tool\n\n"
+        "On a Mac, open TraKoRi Field.app.\n"
+        "On Linux, run bash TraKoRi-Field.sh.\n"
+        "The tool opens in a browser on this computer. No account is needed.\n"
+        "Read the agreement and accept it before you connect to a copier.\n"
+        "Passwords you type stay on this laptop.\n",
+        encoding="utf-8",
+    )
+    if FIELD_ZIP.exists():
+        FIELD_ZIP.unlink()
+    run(["ditto", "-c", "-k", "--keepParent", str(stage), str(FIELD_ZIP)])
+    print(FIELD_ZIP, FIELD_ZIP.stat().st_size)
+
+
+def main() -> None:
+    if sys.platform != "darwin":
+        raise SystemExit("Mac signing runs on macOS.")
+    application, installer = identities()
+    build_office(application, installer)
+    build_field(application)
+
+
+if __name__ == "__main__":
+    main()

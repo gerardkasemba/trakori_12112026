@@ -92,6 +92,24 @@ The technician download is separate. Build it with `installer\build_field.ps1` a
 `/downloads/TraKoRi-Field-Setup.exe` and `/downloads/TraKoRi-Field.zip`. A technician does
 not install `TraKoRi-Host-Setup.exe`.
 
+Mac signing runs on GitHub Actions, on a Mac runner. The workflow
+`.github/workflows/mac-release.yml` builds, signs, notarizes, and staples
+`TraKoRi-Host.pkg`, `TraKoRi-Host.zip`, and `TraKoRi-Field.zip`, then attaches those
+files to the release. The office Mac download is a `.pkg`, so both Developer ID
+certificates are required. Create the keys on Windows with OpenSSL. Keep the
+`.key` and `.p12` files on your PC. Add these repository secrets before you
+publish a release:
+
+- `MAC_CERT_P12_BASE64`: the Developer ID Application `.p12`, base64
+- `MAC_CERT_PASSWORD`: the password for that `.p12`
+- `MAC_INSTALLER_CERT_P12_BASE64`: the Developer ID Installer `.p12`, base64
+- `MAC_INSTALLER_CERT_PASSWORD`: the password for the installer `.p12`, if it is different
+- `APPLE_API_KEY_P8_BASE64`: the App Store Connect API key `.p8`, base64
+- `APPLE_API_KEY_ID`: the API Key ID
+- `APPLE_API_ISSUER_ID`: the API Issuer ID
+
+Do not commit the certificates, the private keys, the `.p8` file, or those passwords.
+
 ### 4. Point the host at your cloud
 
 `host/trakori/cloud.py` has `DEFAULT_URL = "https://trakori.vercel.app"`. Set it to your real

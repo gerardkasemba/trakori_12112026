@@ -51,7 +51,7 @@ def zip_bytes() -> bytes:
         archive.writestr(
             "TraKoRi Field/Read me.txt",
             "TraKoRi Field Tool\n\n"
-            "On a Mac, open TraKoRi-Field.command.\n"
+            "On a Mac, open TraKoRi Field.app. If that app is not in this folder, open TraKoRi-Field.command.\n"
             "On Linux, run bash TraKoRi-Field.sh.\n"
             "The tool opens in a browser on this computer. No account is needed.\n"
             "Read the agreement and accept it before you connect to a copier.\n"

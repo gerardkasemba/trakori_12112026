@@ -134,7 +134,7 @@ export function FieldHome({ downloads }: { downloads: SiteDownloads }) {
               <h3 className="mb-2 text-base font-semibold text-ink">Mac &amp; Linux</h3>
               <p className="mb-5 text-sm leading-relaxed text-ink/70">
                 Download <span className="font-semibold text-ink">TraKoRi-Field.zip</span>. On a Mac, open
-                TraKoRi-Field.command. On Linux, run <code className="rounded bg-soft px-1.5 py-0.5 text-xs">bash TraKoRi-Field.sh</code>.
+                TraKoRi Field.app, or TraKoRi-Field.command if the app is not in the zip. On Linux, run <code className="rounded bg-soft px-1.5 py-0.5 text-xs">bash TraKoRi-Field.sh</code>.
               </p>
               {unix ? (
                 <a href={unix} className="inline-flex items-center gap-2 rounded-xl border border-line bg-card px-4 py-2.5 text-sm font-semibold text-ink hover:bg-soft">

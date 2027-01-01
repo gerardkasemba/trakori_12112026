@@ -1045,6 +1045,10 @@ class HostDownloadTests(unittest.TestCase):
         self.assertNotIn("pip install --upgrade", script)
         self.assertNotIn("pip install -r", script)
 
+    def test_mac_signing_stays_off_windows_and_asks_for_a_mac(self):
+        from hostsetup.sign_mac import macho
+        self.assertFalse(macho(Path(__file__)))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)

@@ -44,7 +44,7 @@ export default async function FieldPage() {
           </div>
           <div className="rounded-2xl border border-line bg-card p-6">
             <div className="text-base font-semibold">Mac &amp; Linux</div>
-            <p className="mt-2 text-sm text-muted">Download <span className="font-medium text-ink">TraKoRi-Field.zip</span>. On a Mac open TraKoRi-Field.command. On Linux run bash TraKoRi-Field.sh. The tool asks you to accept the agreement before you connect.</p>
+            <p className="mt-2 text-sm text-muted">Download <span className="font-medium text-ink">TraKoRi-Field.zip</span>. On a Mac open TraKoRi Field.app, or TraKoRi-Field.command if the app is not in the zip. On Linux run bash TraKoRi-Field.sh. The tool asks you to accept the agreement before you connect.</p>
             {unix ? (
               <a href={unix} className="btn btn-secondary mt-4">Download TraKoRi-Field.zip</a>
             ) : (
