@@ -1075,6 +1075,9 @@ class HostDownloadTests(unittest.TestCase):
             (intel / "cryptography-51.0.1-cp311-abi3-macosx_11_0_arm64.whl").write_bytes(b"wrong")
             with self.assertRaises(SystemExit):
                 merge_intel_wheels(folder, intel)
+            (folder / "zeroconf-0.151.5-cp314-cp314-macosx_15_0_x86_64.whl").write_bytes(b"too-new")
+            with self.assertRaises(SystemExit):
+                require_mac_wheels(folder, intel=True)
 
     def test_mac_signing_stays_off_windows_and_asks_for_a_mac(self):
         from hostsetup.sign_mac import macho

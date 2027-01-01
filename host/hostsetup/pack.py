@@ -70,6 +70,16 @@ def _wheel_packages(names: list[str], arch: str) -> set[str]:
     return found
 
 
+def _intel_wheel_needs_newer_macos(name: str) -> bool:
+    marker = "macosx_"
+    if "x86_64" not in name or marker not in name:
+        return False
+    parts = name.split(marker, 1)[1].split("_")
+    if len(parts) < 2 or not parts[0].isdigit() or not parts[1].isdigit():
+        return False
+    return (int(parts[0]), int(parts[1])) > (12, 0)
+
+
 def require_mac_wheels(folder: Path, intel: bool = True) -> None:
     names = [path.name for path in folder.glob("*.whl")]
     missing: list[str] = []
@@ -84,6 +94,7 @@ def require_mac_wheels(folder: Path, intel: bool = True) -> None:
         missing.append("cryptography x86_64")
     if intel:
         missing.extend(sorted(_wheel_packages(names, "arm64") - _wheel_packages(names, "x86_64")))
+        missing.extend(sorted(name for name in names if _intel_wheel_needs_newer_macos(name)))
     if missing:
         raise SystemExit("Mac wheels are missing: " + ", ".join(missing))
 
