@@ -34,8 +34,10 @@ const steps = [
 
 export function OfficeHome({ downloads }: { downloads: SiteDownloads }) {
   const windows = downloads.officeWindows;
+  const mac = downloads.officeMac;
   const unix = downloads.officeUnix;
   const fieldWindows = downloads.fieldWindows;
+  const fieldMac = downloads.fieldMac;
   const fieldUnix = downloads.fieldUnix;
   return (
     <div className={`home-page ${sora.variable} ${plex.variable}`}>
@@ -222,7 +224,7 @@ export function OfficeHome({ downloads }: { downloads: SiteDownloads }) {
               Install TraKoRi on the computer that stays on. That PC holds the drivers, the groups, the address book, and scanning. People on the network print to the shared copiers.
             </p>
           </div>
-          <div className="mb-10 grid gap-4 md:grid-cols-2">
+          <div className="mb-10 grid gap-4 md:grid-cols-3">
             <div className="rounded-2xl border border-line bg-card p-6">
               <div className="mb-1 text-base font-semibold text-ink">Windows</div>
               <p className="text-sm leading-relaxed text-[var(--home-muted)]">
@@ -238,14 +240,28 @@ export function OfficeHome({ downloads }: { downloads: SiteDownloads }) {
               )}
             </div>
             <div className="rounded-2xl border border-line bg-card p-6">
-              <div className="mb-1 text-base font-semibold text-ink">Mac &amp; Linux</div>
+              <div className="mb-1 text-base font-semibold text-ink">Mac</div>
               <p className="text-sm leading-relaxed text-[var(--home-muted)]">
-                On a Mac, open TraKoRi-Host.pkg. On Linux, run <code className="rounded bg-soft px-1.5 py-0.5 text-[12px] text-ink">sudo bash TraKoRi-Host.sh</code>. The download shows those installers. Printers are shared through CUPS.
+                Download <span className="font-medium text-ink">TraKoRi-Host.pkg</span>. Open that installer on the Mac that stays on. Printers are shared through CUPS.
+              </p>
+              {mac ? (
+                <a href={mac} className="mt-4 inline-flex items-center gap-1.5 rounded-lg border border-line bg-paper px-4 py-2 text-sm font-semibold text-ink hover:border-olive">
+                  <DownloadIcon />
+                  Download TraKoRi-Host.pkg
+                </a>
+              ) : (
+                <p className="mt-4 text-sm text-warn">The download link is not set up yet.</p>
+              )}
+            </div>
+            <div className="rounded-2xl border border-line bg-card p-6">
+              <div className="mb-1 text-base font-semibold text-ink">Linux</div>
+              <p className="text-sm leading-relaxed text-[var(--home-muted)]">
+                Download <span className="font-medium text-ink">TraKoRi-Host.zip</span>, then run <code className="rounded bg-soft px-1.5 py-0.5 text-[12px] text-ink">sudo bash TraKoRi-Host.sh</code>. Printers are shared through CUPS.
               </p>
               {unix ? (
                 <a href={unix} className="mt-4 inline-flex items-center gap-1.5 rounded-lg border border-line bg-paper px-4 py-2 text-sm font-semibold text-ink hover:border-olive">
                   <DownloadIcon />
-                  Download for Mac &amp; Linux
+                  Download TraKoRi-Host.zip
                 </a>
               ) : (
                 <p className="mt-4 text-sm text-warn">The download link is not set up yet.</p>
@@ -270,7 +286,7 @@ export function OfficeHome({ downloads }: { downloads: SiteDownloads }) {
               The Field Tool is a free download for a copier technician&apos;s own laptop. It is a different program from the office installer. Pull an address book and scan-to-email settings, then save a file or push them to another copier. No account is needed.
             </p>
           </div>
-          <div className="grid gap-4 md:grid-cols-2">
+          <div className="grid gap-4 md:grid-cols-3">
             <div className="rounded-2xl border border-line bg-card p-6">
               <div className="mb-1 text-base font-semibold text-ink">Windows</div>
               <p className="text-sm leading-relaxed text-[var(--home-muted)]">
@@ -286,9 +302,23 @@ export function OfficeHome({ downloads }: { downloads: SiteDownloads }) {
               )}
             </div>
             <div className="rounded-2xl border border-line bg-card p-6">
-              <div className="mb-1 text-base font-semibold text-ink">Mac &amp; Linux</div>
+              <div className="mb-1 text-base font-semibold text-ink">Mac</div>
               <p className="text-sm leading-relaxed text-[var(--home-muted)]">
-                Download <span className="font-medium text-ink">TraKoRi-Field.zip</span>. On a Mac, open TraKoRi Field.app, or TraKoRi-Field.command if the app is not in the zip. On Linux, run <code className="rounded bg-soft px-1.5 py-0.5 text-[12px] text-ink">bash TraKoRi-Field.sh</code>.
+                Download <span className="font-medium text-ink">TraKoRi-Field.pkg</span>. Open it to install TraKoRi Field.
+              </p>
+              {fieldMac ? (
+                <a href={fieldMac} className="mt-4 inline-flex items-center gap-1.5 rounded-lg border border-line bg-paper px-4 py-2 text-sm font-semibold text-ink hover:border-olive">
+                  <DownloadIcon />
+                  Download TraKoRi-Field.pkg
+                </a>
+              ) : (
+                <p className="mt-4 text-sm text-warn">The Field Tool download is not set up yet.</p>
+              )}
+            </div>
+            <div className="rounded-2xl border border-line bg-card p-6">
+              <div className="mb-1 text-base font-semibold text-ink">Linux</div>
+              <p className="text-sm leading-relaxed text-[var(--home-muted)]">
+                Download <span className="font-medium text-ink">TraKoRi-Field.zip</span>, then run <code className="rounded bg-soft px-1.5 py-0.5 text-[12px] text-ink">bash TraKoRi-Field.sh</code>.
               </p>
               {fieldUnix ? (
                 <a href={fieldUnix} className="mt-4 inline-flex items-center gap-1.5 rounded-lg border border-line bg-paper px-4 py-2 text-sm font-semibold text-ink hover:border-olive">

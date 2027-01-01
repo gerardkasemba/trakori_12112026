@@ -33,6 +33,7 @@ from hostsetup.pack import (  # noqa: E402
 from hostsetup.pack_field import zip_bytes as field_zip_bytes  # noqa: E402
 
 FIELD_ZIP = ROOT / "website" / "TraKoRi-Field.zip"
+FIELD_PKG = ROOT / "website" / "TraKoRi-Field.pkg"
 FIELD_APP = ROOT / "dist" / "TraKoRi Field.app"
 ENTITLEMENTS = ROOT / "installer" / "macos-entitlements.plist"
 
@@ -156,7 +157,24 @@ def apple_office_pkg(archive: bytes, wheels: bytes, destination: Path) -> None:
             "--install-location", INSTALL_ROOT,
             str(component),
         ])
-        run(["productbuild", "--package", str(component), str(destination)])
+        distribution = folder / "Distribution.xml"
+        distribution.write_text(
+            """<?xml version="1.0" encoding="utf-8"?>
+<installer-gui-script minSpecVersion="1">
+    <title>TraKoRi</title>
+    <options customize="never" require-scripts="false" hostArchitectures="arm64"/>
+    <choices-outline>
+        <line choice="default"/>
+    </choices-outline>
+    <choice id="default" title="TraKoRi">
+        <pkg-ref id="com.trakori.host"/>
+    </choice>
+    <pkg-ref id="com.trakori.host" version="1.0.0">TraKoRi-Host-component.pkg</pkg-ref>
+</installer-gui-script>
+""",
+            encoding="utf-8",
+        )
+        run(["productbuild", "--distribution", str(distribution), "--package-path", str(folder), str(destination)])
 
 
 def build_office(application: str, installer: str) -> None:
@@ -174,7 +192,7 @@ def build_office(application: str, installer: str) -> None:
     print(OUT, OUT.stat().st_size)
 
 
-def build_field(application: str) -> None:
+def build_field(application: str, installer: str) -> None:
     run([sys.executable, "-m", "PyInstaller", "--noconfirm", "TraKoRiFieldMac.spec"], cwd=ROOT)
     if not FIELD_APP.is_dir():
         raise SystemExit("The Field Tool Mac app was not built.")
@@ -192,6 +210,7 @@ def build_field(application: str) -> None:
     notarize(submit, staple=False)
     run(["xcrun", "stapler", "staple", str(FIELD_APP)])
     submit.unlink(missing_ok=True)
+    build_field_pkg(installer)
     stage = ROOT / "website" / "TraKoRi Field"
     if stage.exists():
         shutil.rmtree(stage)
@@ -210,7 +229,7 @@ def build_field(application: str) -> None:
                 shutil.copy2(source, stage / name)
     (stage / "Read me.txt").write_text(
         "TraKoRi Field Tool\n\n"
-        "On a Mac, open TraKoRi Field.app.\n"
+        "On a Mac, open TraKoRi-Field.pkg.\n"
         "On Linux, run bash TraKoRi-Field.sh.\n"
         "The tool opens in a browser on this computer. No account is needed.\n"
         "Read the agreement and accept it before you connect to a copier.\n"
@@ -221,6 +240,45 @@ def build_field(application: str) -> None:
         FIELD_ZIP.unlink()
     run(["ditto", "-c", "-k", "--keepParent", str(stage), str(FIELD_ZIP)])
     print(FIELD_ZIP, FIELD_ZIP.stat().st_size)
+    print(FIELD_PKG, FIELD_PKG.stat().st_size)
+
+
+def build_field_pkg(installer: str) -> None:
+    """Install TraKoRi Field.app with a signed package. A zip is what Chrome flags."""
+    if FIELD_PKG.exists():
+        FIELD_PKG.unlink()
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+        component = folder / "TraKoRi-Field-component.pkg"
+        run([
+            "pkgbuild",
+            "--component", str(FIELD_APP),
+            "--install-location", "/Applications",
+            "--identifier", "com.trakori.field",
+            "--version", "1.0.0",
+            str(component),
+        ])
+        distribution = folder / "Distribution.xml"
+        distribution.write_text(
+            """<?xml version="1.0" encoding="utf-8"?>
+<installer-gui-script minSpecVersion="1">
+    <title>TraKoRi Field</title>
+    <options customize="never" require-scripts="false" hostArchitectures="arm64"/>
+    <choices-outline>
+        <line choice="default"/>
+    </choices-outline>
+    <choice id="default" title="TraKoRi Field">
+        <pkg-ref id="com.trakori.field"/>
+    </choice>
+    <pkg-ref id="com.trakori.field" version="1.0.0">TraKoRi-Field-component.pkg</pkg-ref>
+</installer-gui-script>
+""",
+            encoding="utf-8",
+        )
+        unsigned = folder / "TraKoRi-Field-unsigned.pkg"
+        run(["productbuild", "--distribution", str(distribution), "--package-path", str(folder), str(unsigned)])
+        run(["productsign", "--sign", installer, "--timestamp", str(unsigned), str(FIELD_PKG)])
+    notarize(FIELD_PKG)
 
 
 def main() -> None:
@@ -228,7 +286,7 @@ def main() -> None:
         raise SystemExit("Mac signing runs on macOS.")
     application, installer = identities()
     build_office(application, installer)
-    build_field(application)
+    build_field(application, installer)
 
 
 if __name__ == "__main__":

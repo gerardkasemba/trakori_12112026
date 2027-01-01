@@ -1042,6 +1042,9 @@ class HostDownloadTests(unittest.TestCase):
         script = _postinstall()
         self.assertIn("--no-index", script)
         self.assertIn("arm64", script)
+        self.assertIn("hw.optional.arm64", script)
+        self.assertIn("sysctl.proc_translated", script)
+        self.assertIn("arch -arm64", script)
         self.assertNotIn("pip install --upgrade", script)
         self.assertNotIn("pip install -r", script)
 

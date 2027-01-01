@@ -22,6 +22,6 @@ export async function GET() {
   return reply(200, {
     version,
     windows: officeOpen ? absoluteDownload(site.downloads.officeWindows) : "",
-    mac: officeOpen ? absoluteDownload(site.downloads.officeUnix) : "",
+    mac: officeOpen ? absoluteDownload(site.downloads.officeMac) : "",
   });
 }

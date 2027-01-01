@@ -2,8 +2,10 @@ import "server-only";
 
 import {
   customerDownloadUrl,
+  fieldMacDownload,
   fieldUnixDownload,
   fieldWindowsDownload,
+  officeMacDownload,
   officeUnixDownload,
   officeWindowsDownload,
 } from "@/lib/downloads";
@@ -13,8 +15,10 @@ export type HomepageKind = "office" | "field" | "coming";
 
 export type SiteDownloads = {
   officeWindows: string;
+  officeMac: string;
   officeUnix: string;
   fieldWindows: string;
+  fieldMac: string;
   fieldUnix: string;
 };
 
@@ -61,8 +65,10 @@ export function homepageOf(raw: unknown): HomepageKind {
 function fallbackDownloads(): SiteDownloads {
   return {
     officeWindows: officeWindowsDownload(),
+    officeMac: officeMacDownload(),
     officeUnix: officeUnixDownload(),
     fieldWindows: fieldWindowsDownload(),
+    fieldMac: fieldMacDownload(),
     fieldUnix: fieldUnixDownload(),
   };
 }
@@ -89,8 +95,10 @@ export async function loadSitePublic(): Promise<SitePublic> {
       homepage: homepageOf(data.homepage),
       downloads: {
         officeWindows: pickUrl(data.download_office_windows, fallback.officeWindows),
+        officeMac: fallback.officeMac,
         officeUnix: pickUrl(data.download_office_unix, fallback.officeUnix),
         fieldWindows: pickUrl(data.download_field_windows, fallback.fieldWindows),
+        fieldMac: fallback.fieldMac,
         fieldUnix: pickUrl(data.download_field_unix, fallback.fieldUnix),
       },
       schema: true,
@@ -128,8 +136,10 @@ export async function loadFieldNotices(activeOnly = true): Promise<{ notices: Fi
 export function savedDownloadUrls(row: Record<string, unknown> | null): SiteDownloads {
   return {
     officeWindows: String(row?.download_office_windows ?? ""),
+    officeMac: "",
     officeUnix: String(row?.download_office_unix ?? ""),
     fieldWindows: String(row?.download_field_windows ?? ""),
+    fieldMac: "",
     fieldUnix: String(row?.download_field_unix ?? ""),
   };
 }

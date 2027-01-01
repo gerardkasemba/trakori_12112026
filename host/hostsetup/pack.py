@@ -133,9 +133,15 @@ cleanup() {{
 }}
 trap cleanup EXIT
 launchctl bootout system "$PLIST" 2>/dev/null || true
-if [[ "$(uname -m)" != "arm64" ]]; then
+# uname -m reports x86_64 when the installer script is running under Rosetta.
+hw_arm64="$(/usr/sbin/sysctl -in hw.optional.arm64 2>/dev/null || true)"
+translated="$(/usr/sbin/sysctl -in sysctl.proc_translated 2>/dev/null || true)"
+if [[ "$hw_arm64" != "1" && "$(uname -m)" != "arm64" && "$translated" != "1" ]]; then
   osascript -e 'display dialog "This TraKoRi installer needs an Apple Silicon Mac." buttons {{"OK"}} with title "TraKoRi"' || true
   exit 1
+fi
+if [[ "$translated" == "1" ]]; then
+  exec /usr/bin/arch -arm64 /bin/bash "$0" "$@"
 fi
 if ! python3 -c 'import sys; raise SystemExit(0 if (3, 11) <= sys.version_info[:2] <= (3, 14) else 1)' >/dev/null 2>&1; then
   osascript -e 'display dialog "Python 3.11, 3.12, 3.13, or 3.14 is required. Install it, then run this installer again." buttons {{"OK"}} with title "TraKoRi"' || true

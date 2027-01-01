@@ -510,6 +510,7 @@ test("when the Field homepage is active, office pages and downloads stay closed"
   assert.equal(isOfficePublicPath("/dashboard"), true);
   assert.equal(isOfficePublicPath("/account"), true);
   assert.equal(isOfficeDownloadPath("/downloads/TraKoRi-Host-Setup.exe"), true);
+  assert.equal(isOfficeDownloadPath("/downloads/TraKoRi-Host.pkg"), true);
   assert.equal(isOfficeDownloadPath("/downloads/TraKoRi-Host.zip"), true);
   assert.equal(isOfficePublicPath("/downloads/TraKoRi-Host-Setup.exe"), true);
   assert.equal(isOfficePublicPath("/field"), false);
@@ -518,6 +519,7 @@ test("when the Field homepage is active, office pages and downloads stay closed"
   assert.equal(isOfficePublicPath("/login"), false);
   assert.equal(isFieldPublicPath("/field"), true);
   assert.equal(isFieldDownloadPath("/downloads/TraKoRi-Field-Setup.exe"), true);
+  assert.equal(isFieldDownloadPath("/downloads/TraKoRi-Field.pkg"), true);
   assert.equal(isFieldDownloadPath("/downloads/TraKoRi-Field.zip"), true);
   assert.equal(isFieldPublicPath("/"), false);
   assert.equal(isFieldPublicPath("/admin"), false);
@@ -542,6 +544,8 @@ test("the office homepage stays the default and download links stay on this site
     "https://github.com/gerardkasemba/trakori_12112026/releases/latest/download/TraKoRi-Field-Setup.exe",
   );
   assert.equal(websiteDownload("TraKoRi-Host-Setup.exe"), "/downloads/TraKoRi-Host-Setup.exe");
+  assert.equal(websiteDownload("TraKoRi-Host.pkg"), "/downloads/TraKoRi-Host.pkg");
+  assert.equal(websiteDownload("TraKoRi-Field.pkg"), "/downloads/TraKoRi-Field.pkg");
   assert.equal(
     customerDownloadUrl("https://github.com/gerardkasemba/trakori_12112026/releases/latest/download/TraKoRi-Host-Setup.exe", "/downloads/TraKoRi-Host-Setup.exe"),
     "/downloads/TraKoRi-Host-Setup.exe",
@@ -611,6 +615,7 @@ test("the Field homepage keeps the current container and the technician download
   assert.match(page, /Hi, I&apos;m Gerard/);
   assert.match(page, /Download the Field Tool/);
   assert.match(page, /TraKoRi-Field-Setup\.exe/);
+  assert.match(page, /TraKoRi-Field\.pkg/);
   assert.match(page, /TraKoRi-Field\.zip/);
   assert.match(page, /linkedin\.com\/in\/gerard-kasemba-9374a367/);
 });

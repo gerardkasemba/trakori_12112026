@@ -9,6 +9,7 @@ const OFFICE_PREFIXES = [
   "/account",
   "/dashboard",
   "/downloads/TraKoRi-Host-Setup.exe",
+  "/downloads/TraKoRi-Host.pkg",
   "/downloads/TraKoRi-Host.zip",
   "/api/plans",
   "/api/trial",
@@ -21,6 +22,7 @@ const OFFICE_PREFIXES = [
 const FIELD_PREFIXES = [
   "/field",
   "/downloads/TraKoRi-Field-Setup.exe",
+  "/downloads/TraKoRi-Field.pkg",
   "/downloads/TraKoRi-Field.zip",
 ] as const;
 
@@ -43,7 +45,7 @@ export function publicPathsFor(homepage: HomepageKind): readonly string[] {
 }
 
 export function isOfficeDownloadPath(path: string): boolean {
-  return path === "/downloads/TraKoRi-Host-Setup.exe" || path === "/downloads/TraKoRi-Host.zip";
+  return path === "/downloads/TraKoRi-Host-Setup.exe" || path === "/downloads/TraKoRi-Host.pkg" || path === "/downloads/TraKoRi-Host.zip";
 }
 
 export function isOfficePublicPath(path: string): boolean {
@@ -51,7 +53,7 @@ export function isOfficePublicPath(path: string): boolean {
 }
 
 export function isFieldDownloadPath(path: string): boolean {
-  return path === "/downloads/TraKoRi-Field-Setup.exe" || path === "/downloads/TraKoRi-Field.zip";
+  return path === "/downloads/TraKoRi-Field-Setup.exe" || path === "/downloads/TraKoRi-Field.pkg" || path === "/downloads/TraKoRi-Field.zip";
 }
 
 export function isFieldPublicPath(path: string): boolean {
@@ -59,13 +61,13 @@ export function isFieldPublicPath(path: string): boolean {
 }
 
 export function officeClosedDownloadMessage(path: string): string {
-  return path.endsWith(".zip")
-    ? "The office Mac and Linux download is not available."
-    : "The office Windows download is not available.";
+  if (path.endsWith(".pkg")) return "The office Mac download is not available.";
+  if (path.endsWith(".zip")) return "The office Linux download is not available.";
+  return "The office Windows download is not available.";
 }
 
 export function fieldClosedDownloadMessage(path: string): string {
-  return path.endsWith(".zip")
-    ? "The Field Tool Mac and Linux download is not available."
-    : "The Field Tool Windows download is not available.";
+  if (path.endsWith(".pkg")) return "The Field Tool Mac download is not available.";
+  if (path.endsWith(".zip")) return "The Field Tool Linux download is not available.";
+  return "The Field Tool Windows download is not available.";
 }

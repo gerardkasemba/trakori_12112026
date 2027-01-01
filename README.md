@@ -94,8 +94,9 @@ not install `TraKoRi-Host-Setup.exe`.
 
 Mac signing runs on GitHub Actions, on a Mac runner. The workflow
 `.github/workflows/mac-release.yml` builds, signs, notarizes, and staples
-`TraKoRi-Host.pkg`, `TraKoRi-Host.zip`, and `TraKoRi-Field.zip`, then attaches those
-files to the release. The office Mac download is a `.pkg`, so both Developer ID
+`TraKoRi-Host.pkg`, `TraKoRi-Host.zip`, `TraKoRi-Field.pkg`, and `TraKoRi-Field.zip`, then attaches those
+files to the release. Mac customers download a `.pkg`. The `.zip` files are for Linux.
+The office Mac download is a `.pkg`, so both Developer ID
 certificates are required. Create the keys on Windows with OpenSSL. Keep the
 `.key` and `.p12` files on your PC. Add these repository secrets before you
 publish a release:

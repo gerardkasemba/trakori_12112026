@@ -15,7 +15,7 @@ export async function GET() {
     localFile: fieldUnixFile(),
     upstream: fieldUnixUpstream(),
     contentType: "application/zip",
-    missing: "The Field Tool Mac and Linux download is not available yet.",
+    missing: "The Field Tool Linux download is not available yet.",
     app: "field",
     platform: "unix",
   });

@@ -12,8 +12,10 @@ export const LATEST_RELEASE_BASE =
 
 export const DOWNLOAD_FILES = {
   officeWindows: "TraKoRi-Host-Setup.exe",
+  officeMac: "TraKoRi-Host.pkg",
   officeUnix: "TraKoRi-Host.zip",
   fieldWindows: "TraKoRi-Field-Setup.exe",
+  fieldMac: "TraKoRi-Field.pkg",
   fieldUnix: "TraKoRi-Field.zip",
 } as const;
 
@@ -40,12 +42,20 @@ export function officeWindowsDownload(): string {
   return websiteDownload(DOWNLOAD_FILES.officeWindows);
 }
 
+export function officeMacDownload(): string {
+  return websiteDownload(DOWNLOAD_FILES.officeMac);
+}
+
 export function officeUnixDownload(): string {
   return websiteDownload(DOWNLOAD_FILES.officeUnix);
 }
 
 export function fieldWindowsDownload(): string {
   return websiteDownload(DOWNLOAD_FILES.fieldWindows);
+}
+
+export function fieldMacDownload(): string {
+  return websiteDownload(DOWNLOAD_FILES.fieldMac);
 }
 
 export function fieldUnixDownload(): string {
@@ -56,12 +66,20 @@ export function officeWindowsFile(): string {
   return hostFile("dist", DOWNLOAD_FILES.officeWindows);
 }
 
+export function officeMacFile(): string {
+  return hostFile("website", DOWNLOAD_FILES.officeMac);
+}
+
 export function officeUnixFile(): string {
   return hostFile("website", DOWNLOAD_FILES.officeUnix);
 }
 
 export function fieldWindowsFile(): string {
   return hostFile("dist", DOWNLOAD_FILES.fieldWindows);
+}
+
+export function fieldMacFile(): string {
+  return hostFile("website", DOWNLOAD_FILES.fieldMac);
 }
 
 export function fieldUnixFile(): string {
@@ -72,12 +90,20 @@ export function officeWindowsUpstream(): string {
   return upstreamUrl(downloadWindowsUrl(), DOWNLOAD_FILES.officeWindows);
 }
 
+export function officeMacUpstream(): string {
+  return latestReleaseUrl(DOWNLOAD_FILES.officeMac);
+}
+
 export function officeUnixUpstream(): string {
   return upstreamUrl(downloadUnixUrl(), DOWNLOAD_FILES.officeUnix);
 }
 
 export function fieldWindowsUpstream(): string {
   return upstreamUrl(downloadFieldWindowsUrl(), DOWNLOAD_FILES.fieldWindows);
+}
+
+export function fieldMacUpstream(): string {
+  return latestReleaseUrl(DOWNLOAD_FILES.fieldMac);
 }
 
 export function fieldUnixUpstream(): string {

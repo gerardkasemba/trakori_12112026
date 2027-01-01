@@ -148,17 +148,17 @@ export default async function SitePage({
 
       <form action={saveDownloads} className="card space-y-4 p-6">
         <h2 className="text-lg font-semibold">Download links</h2>
-        <p className="text-sm text-muted">Each download button uses this website. Leave a box empty to keep `/downloads/…`. That address always serves the newest file, so a new version does not need a new download link.</p>
+        <p className="text-sm text-muted">Each download button uses this website. Leave a box empty to keep `/downloads/…`. That address always serves the newest file, so a new version does not need a new download link. Mac downloads stay on this website as TraKoRi-Host.pkg and TraKoRi-Field.pkg.</p>
         <label className="block text-sm">Office Windows
           <input name="download_office_windows" defaultValue={saved.officeWindows} placeholder={hints.officeWindows} className="input mt-1" />
         </label>
-        <label className="block text-sm">Office Mac &amp; Linux
+        <label className="block text-sm">Office Linux
           <input name="download_office_unix" defaultValue={saved.officeUnix} placeholder={hints.officeUnix} className="input mt-1" />
         </label>
         <label className="block text-sm">Field Tool Windows
           <input name="download_field_windows" defaultValue={saved.fieldWindows} placeholder={hints.fieldWindows} className="input mt-1" />
         </label>
-        <label className="block text-sm">Field Tool Mac &amp; Linux
+        <label className="block text-sm">Field Tool Linux
           <input name="download_field_unix" defaultValue={saved.fieldUnix} placeholder={hints.fieldUnix} className="input mt-1" />
         </label>
         <button type="submit" className="btn btn-primary">Save download links</button>

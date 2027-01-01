@@ -16,6 +16,7 @@ export const dynamic = "force-dynamic";
 export default async function FieldPage() {
   const site = await loadSitePublic();
   const windows = site.downloads.fieldWindows;
+  const mac = site.downloads.fieldMac;
   const unix = site.downloads.fieldUnix;
   return (
     <>
@@ -32,7 +33,7 @@ export default async function FieldPage() {
             </p>
           </div>
         </div>
-        <div className="mt-8 grid gap-4 sm:grid-cols-2">
+        <div className="mt-8 grid gap-4 sm:grid-cols-3">
           <div className="rounded-2xl border border-line bg-card p-6">
             <div className="text-base font-semibold">Windows</div>
             <p className="mt-2 text-sm text-muted">Download <span className="font-medium text-ink">TraKoRi-Field-Setup.exe</span>. Setup shows the TraKoRi logo and asks you to accept the agreement.</p>
@@ -43,8 +44,17 @@ export default async function FieldPage() {
             )}
           </div>
           <div className="rounded-2xl border border-line bg-card p-6">
-            <div className="text-base font-semibold">Mac &amp; Linux</div>
-            <p className="mt-2 text-sm text-muted">Download <span className="font-medium text-ink">TraKoRi-Field.zip</span>. On a Mac open TraKoRi Field.app, or TraKoRi-Field.command if the app is not in the zip. On Linux run bash TraKoRi-Field.sh. The tool asks you to accept the agreement before you connect.</p>
+            <div className="text-base font-semibold">Mac</div>
+            <p className="mt-2 text-sm text-muted">Download <span className="font-medium text-ink">TraKoRi-Field.pkg</span>. Open it to install TraKoRi Field. The tool asks you to accept the agreement before you connect.</p>
+            {mac ? (
+              <a href={mac} className="btn btn-secondary mt-4">Download TraKoRi-Field.pkg</a>
+            ) : (
+              <p className="mt-4 text-sm text-warn">The Field Tool download is not set up yet.</p>
+            )}
+          </div>
+          <div className="rounded-2xl border border-line bg-card p-6">
+            <div className="text-base font-semibold">Linux</div>
+            <p className="mt-2 text-sm text-muted">Download <span className="font-medium text-ink">TraKoRi-Field.zip</span>, then run bash TraKoRi-Field.sh. The tool asks you to accept the agreement before you connect.</p>
             {unix ? (
               <a href={unix} className="btn btn-secondary mt-4">Download TraKoRi-Field.zip</a>
             ) : (

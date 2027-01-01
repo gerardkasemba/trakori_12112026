@@ -9,6 +9,7 @@ const LINKEDIN = "https://www.linkedin.com/in/gerard-kasemba-9374a367/";
 
 export function FieldHome({ downloads }: { downloads: SiteDownloads }) {
   const windows = downloads.fieldWindows;
+  const mac = downloads.fieldMac;
   const unix = downloads.fieldUnix;
   return (
     <div className={`home-page ${sora.variable} ${plex.variable}`}>
@@ -114,7 +115,7 @@ export function FieldHome({ downloads }: { downloads: SiteDownloads }) {
           <p className="mb-7 max-w-2xl text-base leading-relaxed text-ink/70">
             This is the technician download, it runs on your laptop.
           </p>
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-4 sm:grid-cols-3">
             <div className="rounded-2xl border border-line bg-card p-6">
               <h3 className="mb-2 text-base font-semibold text-ink">Windows</h3>
               <p className="mb-5 text-sm leading-relaxed text-ink/70">
@@ -131,10 +132,23 @@ export function FieldHome({ downloads }: { downloads: SiteDownloads }) {
               )}
             </div>
             <div className="rounded-2xl border border-line bg-card p-6">
-              <h3 className="mb-2 text-base font-semibold text-ink">Mac &amp; Linux</h3>
+              <h3 className="mb-2 text-base font-semibold text-ink">Mac</h3>
               <p className="mb-5 text-sm leading-relaxed text-ink/70">
-                Download <span className="font-semibold text-ink">TraKoRi-Field.zip</span>. On a Mac, open
-                TraKoRi Field.app, or TraKoRi-Field.command if the app is not in the zip. On Linux, run <code className="rounded bg-soft px-1.5 py-0.5 text-xs">bash TraKoRi-Field.sh</code>.
+                Download <span className="font-semibold text-ink">TraKoRi-Field.pkg</span>. Open it to install TraKoRi Field.
+              </p>
+              {mac ? (
+                <a href={mac} className="inline-flex items-center gap-2 rounded-xl border border-line bg-card px-4 py-2.5 text-sm font-semibold text-ink hover:bg-soft">
+                  <DownloadIcon size={16} />
+                  TraKoRi-Field.pkg
+                </a>
+              ) : (
+                <p className="text-sm text-warn">The Field Tool download is not set up yet.</p>
+              )}
+            </div>
+            <div className="rounded-2xl border border-line bg-card p-6">
+              <h3 className="mb-2 text-base font-semibold text-ink">Linux</h3>
+              <p className="mb-5 text-sm leading-relaxed text-ink/70">
+                Download <span className="font-semibold text-ink">TraKoRi-Field.zip</span>, then run <code className="rounded bg-soft px-1.5 py-0.5 text-xs">bash TraKoRi-Field.sh</code>.
               </p>
               {unix ? (
                 <a href={unix} className="inline-flex items-center gap-2 rounded-xl border border-line bg-card px-4 py-2.5 text-sm font-semibold text-ink hover:bg-soft">

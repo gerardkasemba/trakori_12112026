@@ -97,6 +97,7 @@ jobs:
           path: |
             host/website/TraKoRi-Host.pkg
             host/website/TraKoRi-Host.zip
+            host/website/TraKoRi-Field.pkg
             host/website/TraKoRi-Field.zip
 
       - name: Attach the signed Mac downloads to the release
@@ -107,5 +108,6 @@ jobs:
           gh release upload "${{ github.event.release.tag_name }}" \
             website/TraKoRi-Host.pkg \
             website/TraKoRi-Host.zip \
+            website/TraKoRi-Field.pkg \
             website/TraKoRi-Field.zip \
             --clobber
