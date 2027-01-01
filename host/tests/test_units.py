@@ -1054,6 +1054,7 @@ class HostDownloadTests(unittest.TestCase):
         self.assertIn("import cryptography, fastapi, zeroconf, tkinter", script)
         self.assertIn("/Applications/TraKoRi.app/Contents/MacOS/TraKoRi", script)
         self.assertIn("ditto", script)
+        self.assertIn("TraKoRi-Host-install.log", script)
         self.assertNotIn("CFBundleIconFile", script)
         self.assertNotIn("needs an Apple Silicon Mac", script)
         self.assertNotIn("pip install --upgrade", script)

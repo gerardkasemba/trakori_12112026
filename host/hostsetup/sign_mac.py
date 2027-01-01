@@ -207,6 +207,32 @@ def apple_office_pkg(archive: bytes, wheels: bytes, destination: Path, python: d
         post.write_text(_postinstall(), encoding="utf-8", newline="\n")
         post.chmod(0o755)
         component = folder / "TraKoRi-Host-component.pkg"
+        # TraKoRi.app lives in Application Support only long enough to be copied
+        # into Applications. Relocation would update an older copy elsewhere and
+        # leave the installer with no app to copy.
+        bundles = folder / "component.plist"
+        bundles.write_text(
+            """<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<array>
+  <dict>
+    <key>RootRelativeBundlePath</key>
+    <string>TraKoRi.app</string>
+    <key>BundleIsRelocatable</key>
+    <false/>
+    <key>BundleIsVersionChecked</key>
+    <false/>
+    <key>BundleHasStrictIdentifier</key>
+    <true/>
+    <key>BundleOverwriteAction</key>
+    <string>upgrade</string>
+  </dict>
+</array>
+</plist>
+""",
+            encoding="utf-8",
+        )
         run([
             "pkgbuild",
             "--root", str(payload),
@@ -214,6 +240,7 @@ def apple_office_pkg(archive: bytes, wheels: bytes, destination: Path, python: d
             "--identifier", "com.trakori.host",
             "--version", "1.0.0",
             "--install-location", INSTALL_ROOT,
+            "--component-plist", str(bundles),
             str(component),
         ])
         distribution = folder / "Distribution.xml"

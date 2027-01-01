@@ -187,6 +187,15 @@ ROOT={_sh(INSTALL_ROOT)}
 APP={_sh(APP_DIR)}
 DATA={_sh(DATA_DIR)}
 PLIST="/Library/LaunchDaemons/com.trakori.host.plist"
+LOG="/Library/Logs/TraKoRi-Host-install.log"
+mkdir -p /Library/Logs
+exec >>"$LOG" 2>&1
+echo "TraKoRi Host install $(date)"
+fail() {{
+  echo "$1"
+  osascript -e 'display dialog "TraKoRi could not finish installing on this Mac." buttons {{"OK"}} with title "TraKoRi"' || true
+  exit 1
+}}
 cleanup() {{
   rm -rf "$ROOT/Wheels"
   rm -rf "$ROOT/TraKoRi.app"
@@ -213,16 +222,15 @@ mkdir -p "$APP" "$DATA" "$ROOT/Wheels"
 tar -xzf "$ROOT/Host.tgz" -C "$APP"
 tar -xzf "$ROOT/Wheels.tgz" -C "$ROOT/Wheels"
 if [[ ! -f "$ROOT/Python-$NATIVE.tgz" ]]; then
-  osascript -e 'display dialog "TraKoRi could not finish installing on this Mac." buttons {{"OK"}} with title "TraKoRi"' || true
-  exit 1
+  fail "The bundled Python for $NATIVE is missing."
 fi
 rm -rf "$APP/runtime"
 mkdir -p "$APP/runtime"
 tar -xzf "$ROOT/Python-$NATIVE.tgz" -C "$APP/runtime" --strip-components 1
 PYTHON="$APP/runtime/bin/python3"
+chmod +x "$APP/runtime/bin/python3.12" "$PYTHON" 2>/dev/null || true
 if [[ ! -x "$PYTHON" ]] || ! /usr/bin/arch -"$NATIVE" "$PYTHON" -c 'import platform, sys, tkinter, venv; raise SystemExit(0 if platform.machine() == "'"$NATIVE"'" and sys.version_info[:2] == (3, 12) else 1)'; then
-  osascript -e 'display dialog "TraKoRi could not finish installing on this Mac." buttons {{"OK"}} with title "TraKoRi"' || true
-  exit 1
+  fail "The bundled Python for $NATIVE could not start."
 fi
 /usr/bin/arch -"$NATIVE" "$PYTHON" -m venv "$APP/.venv"
 "$APP/.venv/bin/python" -m pip install --disable-pip-version-check --no-cache-dir --no-index --find-links "$ROOT/Wheels" -r "$APP/requirements-host.txt"
@@ -255,12 +263,17 @@ EOF
 chown root:wheel "$PLIST"
 chmod 644 "$PLIST"
 launchctl bootstrap system "$PLIST" 2>/dev/null || launchctl load -w "$PLIST"
-if [[ ! -d "$ROOT/TraKoRi.app" ]]; then
-  osascript -e 'display dialog "TraKoRi could not finish installing on this Mac." buttons {{"OK"}} with title "TraKoRi"' || true
-  exit 1
+# macOS can move a relocatable TraKoRi.app onto a copy already on this Mac.
+# Keep the signed app from the installer, or from Applications if that already happened.
+if [[ -d "$ROOT/TraKoRi.app/Contents/MacOS" ]]; then
+  rm -rf "/Applications/TraKoRi.app"
+  ditto "$ROOT/TraKoRi.app" "/Applications/TraKoRi.app"
+elif [[ ! -x "/Applications/TraKoRi.app/Contents/MacOS/TraKoRi" ]]; then
+  fail "The signed TraKoRi app is missing from the installer."
 fi
-rm -rf "/Applications/TraKoRi.app"
-ditto "$ROOT/TraKoRi.app" "/Applications/TraKoRi.app"
+if [[ ! -x "/Applications/TraKoRi.app/Contents/MacOS/TraKoRi" ]]; then
+  fail "TraKoRi could not be copied into Applications."
+fi
 AGENT="/Library/LaunchAgents/com.trakori.host.window.plist"
 launchctl bootout "gui/$(stat -f %u /dev/console 2>/dev/null || echo 0)" "$AGENT" 2>/dev/null || true
 cat > "$AGENT" <<'EOF'

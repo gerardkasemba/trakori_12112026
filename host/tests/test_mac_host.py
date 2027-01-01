@@ -88,7 +88,13 @@ class MacLaunchTests(unittest.TestCase):
         self.assertNotIn("Python 3.11, 3.12, 3.13, or 3.14 is required", script)
         self.assertIn("/Applications/TraKoRi.app", script)
         self.assertIn("ditto", script)
+        self.assertIn("/Applications/TraKoRi.app/Contents/MacOS/TraKoRi", script)
+        self.assertIn("TraKoRi-Host-install.log", script)
         self.assertNotIn("CFBundleIconFile", script)
+        signed = Path(__file__).resolve().parents[1] / "hostsetup" / "sign_mac.py"
+        packed = signed.read_text(encoding="utf-8")
+        self.assertIn("BundleIsRelocatable", packed)
+        self.assertIn("--component-plist", packed)
         self.assertIn("/usr/bin/open", script)
         self.assertIn("com.trakori.host.window", script)
         source = Path(__file__).resolve().parents[1] / "installer" / "mac_launch.c"

@@ -106,12 +106,7 @@ def prepare_python(arch: str, sign=None) -> bytes:  # noqa: ANN001
                 f"raise SystemExit(0 if platform.machine() == '{arch}' and sys.version_info[:2] == (3, 12) else 1)",
             )
         except (subprocess.CalledProcessError, FileNotFoundError, OSError) as error:
-            if arch == "x86_64":
-                kind = subprocess.run(["file", "-b", str(binary)], check=True, capture_output=True, text=True).stdout
-                if "x86_64" not in kind:
-                    raise SystemExit("The bundled Intel Mac Python is not an Intel program.") from error
-            else:
-                raise SystemExit(f"The bundled Mac Python for {arch} could not start.") from error
+            raise SystemExit(f"The bundled Mac Python for {arch} could not start.") from error
         packed = CACHE / archive_name(arch)
         packed.write_bytes(_pack(runtime))
         return packed.read_bytes()
