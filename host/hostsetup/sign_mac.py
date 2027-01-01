@@ -21,6 +21,7 @@ if str(ROOT) not in sys.path:
 
 from hostsetup.pack import (  # noqa: E402
     INSTALL_ROOT,
+    INTEL_WHEELS,
     LINUX_OUT,
     OUT,
     PKG_OUT,
@@ -35,6 +36,7 @@ from hostsetup.pack_field import zip_bytes as field_zip_bytes  # noqa: E402
 FIELD_ZIP = ROOT / "website" / "TraKoRi-Field.zip"
 FIELD_PKG = ROOT / "website" / "TraKoRi-Field.pkg"
 FIELD_APP = ROOT / "dist" / "TraKoRi Field.app"
+INTEL_FIELD_APP = ROOT / "build" / "intel-field" / "TraKoRi Field.app"
 ENTITLEMENTS = ROOT / "installer" / "macos-entitlements.plist"
 
 
@@ -82,8 +84,60 @@ def sign_tree(folder: Path, identity: str) -> None:
         sign_macho(path, identity)
 
 
+def macho_arches(path: Path) -> str:
+    try:
+        return run(["lipo", "-archs", str(path)], capture_output=True).stdout.strip()
+    except (subprocess.CalledProcessError, FileNotFoundError, OSError):
+        return ""
+
+
+def _thin(path: Path, arch: str, destination: Path) -> None:
+    arches = macho_arches(path).split()
+    if arches == [arch]:
+        shutil.copy2(path, destination)
+        return
+    if arch not in arches:
+        raise SystemExit(f"{path.name} does not contain {arch}.")
+    run(["lipo", "-thin", arch, str(path), "-output", str(destination)])
+
+
+def universal_field_app(arm: Path, intel: Path, destination: Path) -> None:
+    """Join the Apple Silicon and Intel Field apps into one universal app."""
+    if not arm.is_dir() or not intel.is_dir():
+        raise SystemExit("Both Field Tool Mac apps are required.")
+    if destination.resolve() in {arm.resolve(), intel.resolve()}:
+        raise SystemExit("The universal Field Tool app needs its own folder.")
+    if destination.exists():
+        shutil.rmtree(destination)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    run(["ditto", str(arm), str(destination)])
+    arm_machos = sorted(path.relative_to(destination) for path in destination.rglob("*") if macho(path))
+    intel_machos = sorted(path.relative_to(intel) for path in intel.rglob("*") if macho(path))
+    if arm_machos != intel_machos:
+        raise SystemExit("The Intel and Apple Silicon Field apps do not contain the same programs.")
+    with tempfile.TemporaryDirectory() as raw:
+        folder = Path(raw)
+        for relative in arm_machos:
+            target = destination / relative
+            other = intel / relative
+            mode = target.stat().st_mode
+            arm_thin = folder / "arm"
+            intel_thin = folder / "intel"
+            combined = folder / "universal"
+            _thin(target, "arm64", arm_thin)
+            _thin(other, "x86_64", intel_thin)
+            run(["lipo", "-create", str(arm_thin), str(intel_thin), "-output", str(combined)])
+            shutil.copy2(combined, target)
+            target.chmod(mode)
+            arches = macho_arches(target)
+            if "arm64" not in arches or "x86_64" not in arches:
+                raise SystemExit(f"{relative.as_posix()} is not a universal Mac program.")
+
+
 def signed_wheels(identity: str) -> bytes:
-    raw = mac_wheels()
+    if not INTEL_WHEELS.is_dir():
+        raise SystemExit("The Intel Mac wheels are missing.")
+    raw = mac_wheels(require_intel=True)
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
         archive_path = folder / "wheels.tgz"
@@ -162,7 +216,7 @@ def apple_office_pkg(archive: bytes, wheels: bytes, destination: Path) -> None:
             """<?xml version="1.0" encoding="utf-8"?>
 <installer-gui-script minSpecVersion="1">
     <title>TraKoRi</title>
-    <options customize="never" require-scripts="false" hostArchitectures="arm64"/>
+    <options customize="never" require-scripts="false" hostArchitectures="x86_64,arm64"/>
     <choices-outline>
         <line choice="default"/>
     </choices-outline>
@@ -193,9 +247,21 @@ def build_office(application: str, installer: str) -> None:
 
 
 def build_field(application: str, installer: str) -> None:
-    run([sys.executable, "-m", "PyInstaller", "--noconfirm", "TraKoRiFieldMac.spec"], cwd=ROOT)
+    env = os.environ.copy()
+    env["TRAKORI_MAC_ARCH"] = "arm64"
+    run([sys.executable, "-m", "PyInstaller", "--noconfirm", "TraKoRiFieldMac.spec"], cwd=ROOT, env=env)
     if not FIELD_APP.is_dir():
         raise SystemExit("The Field Tool Mac app was not built.")
+    if not INTEL_FIELD_APP.is_dir():
+        raise SystemExit("The Intel Field Tool Mac app is missing.")
+    staged = ROOT / "build" / "field-universal" / "TraKoRi Field.app"
+    universal_field_app(FIELD_APP, INTEL_FIELD_APP, staged)
+    if FIELD_APP.exists():
+        shutil.rmtree(FIELD_APP)
+    run(["ditto", str(staged), str(FIELD_APP)])
+    arches = macho_arches(FIELD_APP / "Contents" / "MacOS" / "TraKoRiField")
+    if "arm64" not in arches or "x86_64" not in arches:
+        raise SystemExit("The Field Tool Mac app is not universal.")
     sign_tree(FIELD_APP, application)
     run([
         "codesign", "--force", "--deep", "--timestamp", "--options", "runtime",
@@ -263,7 +329,7 @@ def build_field_pkg(installer: str) -> None:
             """<?xml version="1.0" encoding="utf-8"?>
 <installer-gui-script minSpecVersion="1">
     <title>TraKoRi Field</title>
-    <options customize="never" require-scripts="false" hostArchitectures="arm64"/>
+    <options customize="never" require-scripts="false" hostArchitectures="x86_64,arm64"/>
     <choices-outline>
         <line choice="default"/>
     </choices-outline>

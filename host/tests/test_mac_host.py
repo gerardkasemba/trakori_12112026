@@ -82,6 +82,9 @@ class MacLaunchTests(unittest.TestCase):
         self.assertIn("com.trakori.host.window", script)
         self.assertIn("--window", script)
         self.assertIn("TRAKORI_NO_WINDOW", script)
+        self.assertIn("x86_64", script)
+        self.assertIn("arm64", script)
+        self.assertIn("/usr/local/bin/python3", script)
 
 
 if __name__ == "__main__":

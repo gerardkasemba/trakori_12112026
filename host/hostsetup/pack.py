@@ -27,6 +27,7 @@ APP_DIR = f"{INSTALL_ROOT}/Host"
 DATA_DIR = f"{INSTALL_ROOT}/Data"
 _WHEEL_PYTHONS = ("311", "312", "313", "314")
 _WHEEL_PLATFORMS = ("macosx_11_0_arm64",)
+INTEL_WHEELS = ROOT / "build" / "intel-wheels"
 
 
 def _keep(path: Path) -> bool:
@@ -50,7 +51,44 @@ def application_files() -> list[tuple[str, bytes]]:
     return found
 
 
-def mac_wheels() -> bytes:
+def merge_intel_wheels(folder: Path, intel: Path | None = None) -> None:
+    """Add the Intel wheels built on a Mac. PyPI no longer ships those native packages."""
+    source = INTEL_WHEELS if intel is None else intel
+    if not source.is_dir():
+        return
+    for path in sorted(source.glob("*.whl")):
+        if "arm64" in path.name and "x86_64" not in path.name:
+            raise SystemExit(f"{path.name} is not an Intel wheel.")
+        (folder / path.name).write_bytes(path.read_bytes())
+
+
+def _wheel_packages(names: list[str], arch: str) -> set[str]:
+    found: set[str] = set()
+    for name in names:
+        if name.endswith(".whl") and arch in name:
+            found.add(name.split("-", 1)[0].lower().replace("_", "-"))
+    return found
+
+
+def require_mac_wheels(folder: Path, intel: bool = True) -> None:
+    names = [path.name for path in folder.glob("*.whl")]
+    missing: list[str] = []
+    for version in _WHEEL_PYTHONS:
+        if not any(name.startswith("zeroconf-") and f"cp{version}" in name and "arm64" in name for name in names):
+            missing.append(f"zeroconf cp{version} arm64")
+        if intel and not any(name.startswith("zeroconf-") and f"cp{version}" in name and "x86_64" in name for name in names):
+            missing.append(f"zeroconf cp{version} x86_64")
+    if not any(name.startswith("cryptography-") and "arm64" in name for name in names):
+        missing.append("cryptography arm64")
+    if intel and not any(name.startswith("cryptography-") and "x86_64" in name for name in names):
+        missing.append("cryptography x86_64")
+    if intel:
+        missing.extend(sorted(_wheel_packages(names, "arm64") - _wheel_packages(names, "x86_64")))
+    if missing:
+        raise SystemExit("Mac wheels are missing: " + ", ".join(missing))
+
+
+def mac_wheels(require_intel: bool = False) -> bytes:
     """macOS wheels for the office packages. The installer uses these and does not call the network."""
     with tempfile.TemporaryDirectory() as raw:
         folder = Path(raw)
@@ -70,6 +108,9 @@ def mac_wheels() -> bytes:
                     capture_output=True,
                     text=True,
                 )
+        merge_intel_wheels(folder)
+        if require_intel or INTEL_WHEELS.is_dir():
+            require_mac_wheels(folder, intel=True)
         buf = io.BytesIO()
         with tarfile.open(fileobj=buf, mode="w:gz", format=tarfile.GNU_FORMAT) as archive:
             for path in sorted(folder.iterdir()):
@@ -136,22 +177,46 @@ launchctl bootout system "$PLIST" 2>/dev/null || true
 # uname -m reports x86_64 when the installer script is running under Rosetta.
 hw_arm64="$(/usr/sbin/sysctl -in hw.optional.arm64 2>/dev/null || true)"
 translated="$(/usr/sbin/sysctl -in sysctl.proc_translated 2>/dev/null || true)"
-if [[ "$hw_arm64" != "1" && "$(uname -m)" != "arm64" && "$translated" != "1" ]]; then
-  osascript -e 'display dialog "This TraKoRi installer needs an Apple Silicon Mac." buttons {{"OK"}} with title "TraKoRi"' || true
+machine="$(uname -m)"
+if [[ "$hw_arm64" == "1" || "$translated" == "1" || "$machine" == "arm64" ]]; then
+  NATIVE=arm64
+elif [[ "$machine" == "x86_64" ]]; then
+  NATIVE=x86_64
+else
+  osascript -e 'display dialog "This TraKoRi installer needs a 64-bit Intel Mac or an Apple Silicon Mac." buttons {{"OK"}} with title "TraKoRi"' || true
   exit 1
 fi
-if [[ "$translated" == "1" ]]; then
-  exec /usr/bin/arch -arm64 /bin/bash "$0" "$@"
+if [[ "$translated" == "1" || "$machine" != "$NATIVE" ]]; then
+  exec /usr/bin/arch -"$NATIVE" /bin/bash "$0" "$@"
 fi
-if ! python3 -c 'import sys; raise SystemExit(0 if (3, 11) <= sys.version_info[:2] <= (3, 14) else 1)' >/dev/null 2>&1; then
+PYTHON=""
+for candidate in \\
+  /Library/Frameworks/Python.framework/Versions/3.14/bin/python3 \\
+  /Library/Frameworks/Python.framework/Versions/3.13/bin/python3 \\
+  /Library/Frameworks/Python.framework/Versions/3.12/bin/python3 \\
+  /Library/Frameworks/Python.framework/Versions/3.11/bin/python3 \\
+  /usr/local/bin/python3 \\
+  /usr/bin/python3
+do
+  [[ -x "$candidate" ]] || continue
+  if [[ "$candidate" == "/usr/bin/python3" ]] && ! /usr/bin/xcode-select -p >/dev/null 2>&1; then
+    continue
+  fi
+  if /usr/bin/arch -"$NATIVE" "$candidate" -c 'import platform, sys; raise SystemExit(0 if platform.machine() == "'"$NATIVE"'" and (3, 11) <= sys.version_info[:2] <= (3, 14) else 1)' >/dev/null 2>&1; then
+    PYTHON="$candidate"
+    break
+  fi
+done
+if [[ -z "$PYTHON" ]]; then
   osascript -e 'display dialog "Python 3.11, 3.12, 3.13, or 3.14 is required. Install it, then run this installer again." buttons {{"OK"}} with title "TraKoRi"' || true
   exit 1
 fi
 mkdir -p "$APP" "$DATA" "$ROOT/Wheels"
 tar -xzf "$ROOT/Host.tgz" -C "$APP"
 tar -xzf "$ROOT/Wheels.tgz" -C "$ROOT/Wheels"
-python3 -m venv "$APP/.venv"
+/usr/bin/arch -"$NATIVE" "$PYTHON" -m venv "$APP/.venv"
 "$APP/.venv/bin/python" -m pip install --disable-pip-version-check --no-cache-dir --no-index --find-links "$ROOT/Wheels" -r "$APP/requirements-host.txt"
+"$APP/.venv/bin/python" -c 'import cryptography, fastapi, zeroconf'
 chown -R root:wheel "$APP"
 chmod -R go-w "$APP"
 chown -R root:wheel "$DATA"

@@ -45,7 +45,7 @@ export default async function FieldPage() {
           </div>
           <div className="rounded-2xl border border-line bg-card p-6">
             <div className="text-base font-semibold">Mac</div>
-            <p className="mt-2 text-sm text-muted">Download <span className="font-medium text-ink">TraKoRi-Field.pkg</span>. Open it to install TraKoRi Field. The tool asks you to accept the agreement before you connect.</p>
+            <p className="mt-2 text-sm text-muted">Download <span className="font-medium text-ink">TraKoRi-Field.pkg</span>. Open it to install TraKoRi Field on an Intel or Apple Silicon Mac. The tool asks you to accept the agreement before you connect.</p>
             {mac ? (
               <a href={mac} className="btn btn-secondary mt-4">Download TraKoRi-Field.pkg</a>
             ) : (

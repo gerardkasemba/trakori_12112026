@@ -1,5 +1,9 @@
 # -*- mode: python ; coding: utf-8 -*-
+import os
+import platform
 from PyInstaller.utils.hooks import collect_submodules
+
+_MAC_ARCH = os.environ.get("TRAKORI_MAC_ARCH") or ("arm64" if platform.machine() == "arm64" else "x86_64")
 
 hiddenimports = ['zeroconf', 'uvicorn.logging', 'uvicorn.loops', 'uvicorn.loops.auto', 'uvicorn.protocols.http.auto', 'uvicorn.protocols.websockets.auto', 'uvicorn.lifespan.on', 'multipart', 'jinja2']
 hiddenimports += collect_submodules('trakori')
@@ -32,7 +36,7 @@ exe = EXE(
     console=False,
     disable_windowed_traceback=False,
     argv_emulation=True,
-    target_arch='arm64',
+    target_arch=_MAC_ARCH,
     codesign_identity=None,
     entitlements_file='installer/macos-entitlements.plist',
 )

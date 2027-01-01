@@ -134,7 +134,7 @@ export function FieldHome({ downloads }: { downloads: SiteDownloads }) {
             <div className="rounded-2xl border border-line bg-card p-6">
               <h3 className="mb-2 text-base font-semibold text-ink">Mac</h3>
               <p className="mb-5 text-sm leading-relaxed text-ink/70">
-                Download <span className="font-semibold text-ink">TraKoRi-Field.pkg</span>. Open it to install TraKoRi Field.
+                Download <span className="font-semibold text-ink">TraKoRi-Field.pkg</span>. Open it to install TraKoRi Field on an Intel or Apple Silicon Mac.
               </p>
               {mac ? (
                 <a href={mac} className="inline-flex items-center gap-2 rounded-xl border border-line bg-card px-4 py-2.5 text-sm font-semibold text-ink hover:bg-soft">

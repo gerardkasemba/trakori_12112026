@@ -1042,11 +1042,39 @@ class HostDownloadTests(unittest.TestCase):
         script = _postinstall()
         self.assertIn("--no-index", script)
         self.assertIn("arm64", script)
+        self.assertIn("x86_64", script)
         self.assertIn("hw.optional.arm64", script)
         self.assertIn("sysctl.proc_translated", script)
-        self.assertIn("arch -arm64", script)
+        self.assertIn('arch -"$NATIVE"', script)
+        self.assertIn("/Library/Frameworks/Python.framework/Versions/3.14/bin/python3", script)
+        self.assertIn("import cryptography, fastapi, zeroconf", script)
+        self.assertNotIn("needs an Apple Silicon Mac", script)
         self.assertNotIn("pip install --upgrade", script)
         self.assertNotIn("pip install -r", script)
+
+    def test_mac_wheels_need_intel_and_apple_silicon_packages(self):
+        import tempfile
+        from hostsetup.pack import merge_intel_wheels, require_mac_wheels
+
+        with tempfile.TemporaryDirectory() as raw:
+            folder = Path(raw) / "wheels"
+            intel = Path(raw) / "intel"
+            folder.mkdir()
+            intel.mkdir()
+            for version in ("311", "312", "313", "314"):
+                (folder / f"zeroconf-0.151.5-cp{version}-cp{version}-macosx_11_0_arm64.whl").write_bytes(b"arm")
+                (intel / f"zeroconf-0.151.5-cp{version}-cp{version}-macosx_12_0_x86_64.whl").write_bytes(b"intel")
+            (folder / "cryptography-51.0.1-cp311-abi3-macosx_11_0_arm64.whl").write_bytes(b"arm")
+            (intel / "cryptography-51.0.1-cp311-abi3-macosx_12_0_x86_64.whl").write_bytes(b"intel")
+            (folder / "fastapi-0.165.2-py3-none-any.whl").write_bytes(b"pure")
+            with self.assertRaises(SystemExit):
+                require_mac_wheels(folder, intel=True)
+            merge_intel_wheels(folder, intel)
+            require_mac_wheels(folder, intel=True)
+            self.assertTrue((folder / "zeroconf-0.151.5-cp314-cp314-macosx_12_0_x86_64.whl").is_file())
+            (intel / "cryptography-51.0.1-cp311-abi3-macosx_11_0_arm64.whl").write_bytes(b"wrong")
+            with self.assertRaises(SystemExit):
+                merge_intel_wheels(folder, intel)
 
     def test_mac_signing_stays_off_windows_and_asks_for_a_mac(self):
         from hostsetup.sign_mac import macho
