@@ -85,6 +85,12 @@ class MacLaunchTests(unittest.TestCase):
         self.assertIn("x86_64", script)
         self.assertIn("arm64", script)
         self.assertIn("/usr/local/bin/python3", script)
+        self.assertIn("/Applications/TraKoRi.app", script)
+        self.assertIn("TraKoRi.icns", script)
+        self.assertIn("/usr/bin/open", script)
+        self.assertIn("com.trakori.host.window", script)
+        source = Path(__file__).resolve().parents[1] / "installer" / "mac_launch.c"
+        self.assertIn("TRAKORI_FROM_APP", source.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

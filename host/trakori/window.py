@@ -6,6 +6,7 @@ Closing it does not stop the service, and the window does not sit on the taskbar
 from __future__ import annotations
 
 import logging
+import os
 import sys
 import webbrowser
 
@@ -273,6 +274,7 @@ def agent_window(url: str, *, tray: bool = False, start_hidden: bool = False, ru
 
     root = tk.Tk()
     root.title("TraKoRi agent")
+    _mac_stay_with_app()
     _use_window_icon(root)
     root.withdraw()
     root.resizable(False, False)
@@ -303,6 +305,9 @@ def agent_window(url: str, *, tray: bool = False, start_hidden: bool = False, ru
 
     def hide() -> None:
         # Closing the window must leave the icon in place. Quitting here made the icon a dead one.
+        if sys.platform == "darwin":
+            root.iconify()
+            return
         if _tray_ready:
             root.withdraw()
             return
@@ -351,7 +356,11 @@ def agent_window(url: str, *, tray: bool = False, start_hidden: bool = False, ru
         )
     for index, line in enumerate(asleep):
         note(line, first=index == 0)
-    note("Closing this window leaves TraKoRi in the hidden icons. It does not stop printing.", small=True)
+    if sys.platform == "darwin":
+        note("Closing this window leaves TraKoRi in the Dock. It does not stop printing.", small=True)
+        root.createcommand("::tk::mac::ReopenApplication", show)
+    else:
+        note("Closing this window leaves TraKoRi in the hidden icons. It does not stop printing.", small=True)
     root.protocol("WM_DELETE_WINDOW", hide)
     root.bind("<Map>", lambda _event: _keep_off_taskbar(root), add="+")
     _place_window(root)
@@ -545,19 +554,95 @@ def _icon_file():
 
     candidates = []
     bundled = getattr(sys, "_MEIPASS", "")
+    names = ("trakori-mac.png", "trakori.icns", "trakori.ico") if sys.platform == "darwin" else ("trakori.ico",)
+    roots = []
     if bundled:
-        candidates.append(Path(bundled) / "trakori" / "static" / "trakori.ico")
-    candidates.append(Path(__file__).resolve().parent / "static" / "trakori.ico")
+        roots.append(Path(bundled) / "trakori" / "static")
+    roots.append(Path(__file__).resolve().parent / "static")
+    for folder in roots:
+        for name in names:
+            candidates.append(folder / name)
     for path in candidates:
         if path.is_file():
             return path
     return None
 
 
+def _mac_stay_with_app() -> None:
+    """The office window is started by TraKoRi.app. Python must not add a second Dock icon."""
+    if sys.platform != "darwin" or os.environ.get("TRAKORI_FROM_APP") != "1":
+        return
+    try:
+        import ctypes
+
+        objc = ctypes.cdll.LoadLibrary("/usr/lib/libobjc.A.dylib")
+        objc.objc_getClass.restype = ctypes.c_void_p
+        objc.objc_getClass.argtypes = [ctypes.c_char_p]
+        objc.sel_registerName.restype = ctypes.c_void_p
+        objc.sel_registerName.argtypes = [ctypes.c_char_p]
+        send = objc.objc_msgSend
+        send.restype = ctypes.c_void_p
+        send.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        app = send(objc.objc_getClass(b"NSApplication"), objc.sel_registerName(b"sharedApplication"))
+        send.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_long]
+        send.restype = ctypes.c_bool
+        send(app, objc.sel_registerName(b"setActivationPolicy:"), 1)
+    except Exception:
+        log.exception("The TraKoRi window could not stay with the TraKoRi app")
+
+
+def _set_mac_dock_icon(path) -> None:  # noqa: ANN001
+    """The Dock shows Python unless this process sets the TraKoRi icon."""
+    if sys.platform != "darwin" or path is None:
+        return
+    try:
+        import ctypes
+
+        objc = ctypes.cdll.LoadLibrary("/usr/lib/libobjc.A.dylib")
+        objc.objc_getClass.restype = ctypes.c_void_p
+        objc.objc_getClass.argtypes = [ctypes.c_char_p]
+        objc.sel_registerName.restype = ctypes.c_void_p
+        objc.sel_registerName.argtypes = [ctypes.c_char_p]
+
+        send = objc.objc_msgSend
+        send.restype = ctypes.c_void_p
+        send.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_char_p]
+        ns_string = send(
+            objc.objc_getClass(b"NSString"),
+            objc.sel_registerName(b"stringWithUTF8String:"),
+            str(path).encode("utf-8"),
+        )
+        send.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        allocated = send(objc.objc_getClass(b"NSImage"), objc.sel_registerName(b"alloc"))
+        send.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p]
+        image = send(allocated, objc.sel_registerName(b"initWithContentsOfFile:"), ns_string)
+        if not image:
+            return
+        send.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        app = send(objc.objc_getClass(b"NSApplication"), objc.sel_registerName(b"sharedApplication"))
+        send.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p]
+        send.restype = None
+        send(app, objc.sel_registerName(b"setApplicationIconImage:"), image)
+    except Exception:
+        log.exception("The TraKoRi Dock icon could not be set")
+
+
 def _use_window_icon(root) -> None:  # noqa: ANN001
     """Replace the Tk feather on the agent window and its taskbar button."""
     path = _icon_file()
     if path is None:
+        return
+    if sys.platform == "darwin":
+        try:
+            import tkinter as tk
+
+            if path.suffix.lower() == ".png":
+                photo = tk.PhotoImage(file=str(path))
+                root.iconphoto(True, photo)
+                root._trakori_icon = photo
+            _set_mac_dock_icon(path)
+        except Exception:
+            log.exception("The agent window could not use the TraKoRi icon")
         return
     try:
         root.iconbitmap(default=str(path))

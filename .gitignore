@@ -3,6 +3,8 @@ host/.venv/
 host/venv/
 host/build/
 host/dist/
+host/installer/mac_launch
+host/trakori/static/trakori.icns
 __pycache__/
 *.py[cod]
 .pytest_cache/

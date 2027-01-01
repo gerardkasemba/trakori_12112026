@@ -1048,6 +1048,8 @@ class HostDownloadTests(unittest.TestCase):
         self.assertIn('arch -"$NATIVE"', script)
         self.assertIn("/Library/Frameworks/Python.framework/Versions/3.14/bin/python3", script)
         self.assertIn("import cryptography, fastapi, zeroconf", script)
+        self.assertIn("/Applications/TraKoRi.app/Contents/MacOS/TraKoRi", script)
+        self.assertIn("CFBundleIconFile", script)
         self.assertNotIn("needs an Apple Silicon Mac", script)
         self.assertNotIn("pip install --upgrade", script)
         self.assertNotIn("pip install -r", script)

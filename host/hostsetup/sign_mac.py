@@ -232,6 +232,15 @@ def apple_office_pkg(archive: bytes, wheels: bytes, destination: Path) -> None:
 
 
 def build_office(application: str, installer: str) -> None:
+    from hostsetup.mac_bundle import prepare_office_bundle
+
+    prepare_office_bundle()
+    from hostsetup.mac_bundle import LAUNCHER
+
+    run([
+        "codesign", "--force", "--timestamp", "--options", "runtime",
+        "--sign", application, str(LAUNCHER),
+    ])
     archive = application_archive()
     unsigned = ROOT / "website" / "TraKoRi-Host-unsigned.pkg"
     PKG_OUT.parent.mkdir(parents=True, exist_ok=True)
@@ -247,8 +256,12 @@ def build_office(application: str, installer: str) -> None:
 
 
 def build_field(application: str, installer: str) -> None:
+    from hostsetup.mac_bundle import prepare_field_icon
+
+    icon = prepare_field_icon()
     env = os.environ.copy()
     env["TRAKORI_MAC_ARCH"] = "arm64"
+    env["TRAKORI_MAC_ICON"] = str(icon)
     run([sys.executable, "-m", "PyInstaller", "--noconfirm", "TraKoRiFieldMac.spec"], cwd=ROOT, env=env)
     if not FIELD_APP.is_dir():
         raise SystemExit("The Field Tool Mac app was not built.")

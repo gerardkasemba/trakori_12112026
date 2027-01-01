@@ -117,6 +117,10 @@ def _run_field() -> None:
 
     _field_data_dir()
     _configure_logging()
+    if sys.platform == "darwin":
+        from .window import _icon_file, _set_mac_dock_icon
+
+        _set_mac_dock_icon(_icon_file())
     port = field_port()
     url = f"http://127.0.0.1:{port}/"
     if port != 8080:
@@ -137,6 +141,16 @@ def _run_field() -> None:
     except Exception:
         logging.getLogger("trakori").info("Open %s in a browser.", url)
     server.join()
+    if sys.platform == "darwin":
+        import subprocess
+
+        subprocess.run(
+            [
+                "osascript", "-e",
+                'display dialog "TraKoRi Field stopped. Open it again from Applications." buttons {"OK"} with title "TraKoRi Field"',
+            ],
+            check=False,
+        )
 
 
 def main() -> None:
@@ -160,7 +174,24 @@ def main() -> None:
     from .window import agent_window, claim_agent, reveal_running_agent
     if kind == "window":
         from .window import agent_window
-        agent_window(_url())
+        try:
+            agent_window(_url())
+        except Exception:
+            logging.getLogger("trakori").exception("The TraKoRi window could not open.")
+            if sys.platform == "darwin":
+                import subprocess
+                import webbrowser
+
+                webbrowser.open(_url())
+                subprocess.run(
+                    [
+                        "osascript", "-e",
+                        'display dialog "TraKoRi is running. Open http://localhost:8080 in a browser." buttons {"OK"} with title "TraKoRi"',
+                    ],
+                    check=False,
+                )
+            else:
+                raise
         return
     if kind in ("tray", "open"):
         if not claim_agent():

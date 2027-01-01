@@ -146,8 +146,12 @@ def build_wheels() -> None:
 
 def build_field() -> None:
     require_intel_mac()
+    from hostsetup.mac_bundle import prepare_field_icon
+
+    icon = prepare_field_icon()
     env = intel_env()
     env["TRAKORI_MAC_ARCH"] = "x86_64"
+    env["TRAKORI_MAC_ICON"] = str(icon)
     run([sys.executable, "-m", "PyInstaller", "--noconfirm", "TraKoRiFieldMac.spec"], cwd=ROOT, env=env)
     if not FIELD_APP.is_dir():
         raise SystemExit("The Intel Field Tool Mac app was not built.")

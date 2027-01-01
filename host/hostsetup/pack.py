@@ -48,6 +48,9 @@ def application_files() -> list[tuple[str, bytes]]:
                 continue
             found.append((path.relative_to(ROOT).as_posix(), path.read_bytes()))
     found.append(("requirements-host.txt", (ROOT / "requirements-host.txt").read_bytes()))
+    launcher = ROOT / "installer" / "mac_launch"
+    if launcher.is_file():
+        found.append(("installer/mac_launch", launcher.read_bytes()))
     return found
 
 
@@ -136,7 +139,7 @@ def application_archive() -> bytes:
         for name, data in application_files():
             info = tarfile.TarInfo(name)
             info.size = len(data)
-            info.mode = 0o644
+            info.mode = 0o755 if name == "installer/mac_launch" else 0o644
             archive.addfile(info, io.BytesIO(data))
     return buf.getvalue()
 
@@ -256,7 +259,43 @@ EOF
 chown root:wheel "$PLIST"
 chmod 644 "$PLIST"
 launchctl bootstrap system "$PLIST" 2>/dev/null || launchctl load -w "$PLIST"
+BUNDLE="/Applications/TraKoRi.app"
+rm -rf "$BUNDLE"
+mkdir -p "$BUNDLE/Contents/MacOS" "$BUNDLE/Contents/Resources"
+if [[ -f "$APP/trakori/static/trakori.icns" ]]; then
+  cp "$APP/trakori/static/trakori.icns" "$BUNDLE/Contents/Resources/TraKoRi.icns"
+fi
+if [[ -f "$APP/installer/mac_launch" ]]; then
+  cp "$APP/installer/mac_launch" "$BUNDLE/Contents/MacOS/TraKoRi"
+else
+  cat > "$BUNDLE/Contents/MacOS/TraKoRi" <<'LAUNCH'
+#!/bin/bash
+unset TRAKORI_DATA_DIR
+cd "/Library/Application Support/TraKoRi/Host"
+exec ./.venv/bin/python -m trakori --window
+LAUNCH
+fi
+chmod 755 "$BUNDLE/Contents/MacOS/TraKoRi"
+cat > "$BUNDLE/Contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleName</key><string>TraKoRi</string>
+  <key>CFBundleDisplayName</key><string>TraKoRi</string>
+  <key>CFBundleIdentifier</key><string>com.trakori.host.window</string>
+  <key>CFBundleVersion</key><string>1.0.0</string>
+  <key>CFBundleShortVersionString</key><string>1.0.0</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleExecutable</key><string>TraKoRi</string>
+  <key>CFBundleIconFile</key><string>TraKoRi</string>
+  <key>LSMinimumSystemVersion</key><string>12.0</string>
+  <key>NSHighResolutionCapable</key><true/>
+</dict></plist>
+PLIST
+chown -R root:wheel "$BUNDLE"
+chmod -R go-w "$BUNDLE"
 AGENT="/Library/LaunchAgents/com.trakori.host.window.plist"
+launchctl bootout "gui/$(stat -f %u /dev/console 2>/dev/null || echo 0)" "$AGENT" 2>/dev/null || true
 cat > "$AGENT" <<'EOF'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -265,15 +304,8 @@ cat > "$AGENT" <<'EOF'
   <key>WorkingDirectory</key><string>{APP_DIR}</string>
   <key>ProgramArguments</key>
   <array>
-    <string>{APP_DIR}/.venv/bin/python</string>
-    <string>-m</string>
-    <string>trakori</string>
-    <string>--window</string>
+    <string>/Applications/TraKoRi.app/Contents/MacOS/TraKoRi</string>
   </array>
-  <key>EnvironmentVariables</key>
-  <dict>
-    <key>TRAKORI_DATA_DIR</key><string>{DATA_DIR}</string>
-  </dict>
   <key>RunAtLoad</key><true/>
   <key>LimitLoadToSessionType</key><string>Aqua</string>
 </dict></plist>
@@ -282,9 +314,11 @@ chown root:wheel "$AGENT"
 chmod 644 "$AGENT"
 uid=$(stat -f %u /dev/console 2>/dev/null || true)
 if [[ -n "$uid" && "$uid" != "0" ]]; then
-  launchctl bootstrap "gui/$uid" "$AGENT" 2>/dev/null || true
+  if ! launchctl bootstrap "gui/$uid" "$AGENT" 2>/dev/null; then
+    launchctl asuser "$uid" /usr/bin/open "/Applications/TraKoRi.app" 2>/dev/null || true
+  fi
 fi
-osascript -e 'display dialog "TraKoRi is installed. On this Mac open http://localhost:8080" buttons {{"OK"}} with title "TraKoRi"' || true
+osascript -e 'display dialog "TraKoRi is installed. Open TraKoRi from Applications, or open http://localhost:8080" buttons {{"OK"}} with title "TraKoRi"' || true
 """
 
 
