@@ -20,14 +20,15 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from hostsetup.pack import (  # noqa: E402
+    INSTALL_ROOT,
     LINUX_OUT,
     OUT,
     PKG_OUT,
     _linux_installer,
+    _postinstall,
     application_archive,
     mac_wheels,
     zip_bytes,
-    _host_pkg,
 )
 from hostsetup.pack_field import zip_bytes as field_zip_bytes  # noqa: E402
 
@@ -132,12 +133,37 @@ def notarize(path: Path, staple: bool = True) -> None:
         run(["xcrun", "stapler", "staple", str(path)])
 
 
+def apple_office_pkg(archive: bytes, wheels: bytes, destination: Path) -> None:
+    """Build a flat installer with Apple's pkgbuild, which productsign can read."""
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+        payload = folder / "payload"
+        scripts = folder / "scripts"
+        payload.mkdir()
+        scripts.mkdir()
+        (payload / "Host.tgz").write_bytes(archive)
+        (payload / "Wheels.tgz").write_bytes(wheels)
+        post = scripts / "postinstall"
+        post.write_text(_postinstall(), encoding="utf-8", newline="\n")
+        post.chmod(0o755)
+        component = folder / "TraKoRi-Host-component.pkg"
+        run([
+            "pkgbuild",
+            "--root", str(payload),
+            "--scripts", str(scripts),
+            "--identifier", "com.trakori.host",
+            "--version", "1.0.0",
+            "--install-location", INSTALL_ROOT,
+            str(component),
+        ])
+        run(["productbuild", "--package", str(component), str(destination)])
+
+
 def build_office(application: str, installer: str) -> None:
     archive = application_archive()
-    pkg = _host_pkg(archive, signed_wheels(application))
     unsigned = ROOT / "website" / "TraKoRi-Host-unsigned.pkg"
     PKG_OUT.parent.mkdir(parents=True, exist_ok=True)
-    unsigned.write_bytes(pkg)
+    apple_office_pkg(archive, signed_wheels(application), unsigned)
     run(["productsign", "--sign", installer, "--timestamp", str(unsigned), str(PKG_OUT)])
     unsigned.unlink(missing_ok=True)
     notarize(PKG_OUT)
