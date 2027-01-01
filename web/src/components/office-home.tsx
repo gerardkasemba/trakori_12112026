@@ -242,7 +242,7 @@ export function OfficeHome({ downloads }: { downloads: SiteDownloads }) {
             <div className="rounded-2xl border border-line bg-card p-6">
               <div className="mb-1 text-base font-semibold text-ink">Mac</div>
               <p className="text-sm leading-relaxed text-[var(--home-muted)]">
-                Download <span className="font-medium text-ink">TraKoRi-Host.pkg</span>. Open that installer on the Mac that stays on. It runs on Intel and Apple Silicon. Printers are shared through CUPS.
+                Download <span className="font-medium text-ink">TraKoRi-Host.pkg</span>. Open that installer on the Mac that stays on. It runs on Intel and Apple Silicon and includes everything TraKoRi needs. Printers are shared through CUPS.
               </p>
               {mac ? (
                 <a href={mac} className="mt-4 inline-flex items-center gap-1.5 rounded-lg border border-line bg-paper px-4 py-2 text-sm font-semibold text-ink hover:border-olive">

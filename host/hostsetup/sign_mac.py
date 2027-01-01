@@ -188,7 +188,7 @@ def notarize(path: Path, staple: bool = True) -> None:
         run(["xcrun", "stapler", "staple", str(path)])
 
 
-def apple_office_pkg(archive: bytes, wheels: bytes, destination: Path) -> None:
+def apple_office_pkg(archive: bytes, wheels: bytes, destination: Path, python: dict[str, bytes]) -> None:
     """Build a flat installer with Apple's pkgbuild, which productsign can read."""
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
@@ -198,6 +198,8 @@ def apple_office_pkg(archive: bytes, wheels: bytes, destination: Path) -> None:
         scripts.mkdir()
         (payload / "Host.tgz").write_bytes(archive)
         (payload / "Wheels.tgz").write_bytes(wheels)
+        (payload / "Python-arm64.tgz").write_bytes(python["arm64"])
+        (payload / "Python-x86_64.tgz").write_bytes(python["x86_64"])
         post = scripts / "postinstall"
         post.write_text(_postinstall(), encoding="utf-8", newline="\n")
         post.chmod(0o755)
@@ -242,9 +244,12 @@ def build_office(application: str, installer: str) -> None:
         "--sign", application, str(LAUNCHER),
     ])
     archive = application_archive()
+    from hostsetup.mac_python import prepare_office_python
+
+    python = prepare_office_python(sign=lambda folder: sign_tree(folder, application))
     unsigned = ROOT / "website" / "TraKoRi-Host-unsigned.pkg"
     PKG_OUT.parent.mkdir(parents=True, exist_ok=True)
-    apple_office_pkg(archive, signed_wheels(application), unsigned)
+    apple_office_pkg(archive, signed_wheels(application), unsigned, python)
     run(["productsign", "--sign", installer, "--timestamp", str(unsigned), str(PKG_OUT)])
     unsigned.unlink(missing_ok=True)
     notarize(PKG_OUT)

@@ -1024,7 +1024,7 @@ class HostDownloadTests(unittest.TestCase):
         import zipfile
         from hostsetup.pack import zip_bytes
         from hostsetup.pack import _host_pkg, application_archive
-        pkg = _host_pkg(application_archive(), b"wheels")
+        pkg = _host_pkg(application_archive(), b"wheels", b"python-arm", b"python-intel")
         raw = zip_bytes(pkg)
         with zipfile.ZipFile(io.BytesIO(raw)) as archive:
             names = archive.namelist()
@@ -1034,6 +1034,8 @@ class HostDownloadTests(unittest.TestCase):
         self.assertTrue(packed.startswith(b"xar!"))
         self.assertIn(b'install-location="/Library/Application Support/TraKoRi"', packed)
         self.assertIn(b"Wheels.tgz", packed)
+        self.assertIn(b"Python-arm64.tgz", packed)
+        self.assertIn(b"Python-x86_64.tgz", packed)
         from trakori.macconnect import _cpio_odc
         blob = _cpio_odc([("./Wheels.tgz", b"x" * 300000, 0o100644)])
         self.assertEqual(blob[0:6], b"070707")
@@ -1046,8 +1048,10 @@ class HostDownloadTests(unittest.TestCase):
         self.assertIn("hw.optional.arm64", script)
         self.assertIn("sysctl.proc_translated", script)
         self.assertIn('arch -"$NATIVE"', script)
-        self.assertIn("/Library/Frameworks/Python.framework/Versions/3.14/bin/python3", script)
-        self.assertIn("import cryptography, fastapi, zeroconf", script)
+        self.assertIn("Python-$NATIVE.tgz", script)
+        self.assertIn("runtime/bin/python3", script)
+        self.assertNotIn("Python 3.11, 3.12, 3.13, or 3.14 is required", script)
+        self.assertIn("import cryptography, fastapi, zeroconf, tkinter", script)
         self.assertIn("/Applications/TraKoRi.app/Contents/MacOS/TraKoRi", script)
         self.assertIn("CFBundleIconFile", script)
         self.assertNotIn("needs an Apple Silicon Mac", script)

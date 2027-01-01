@@ -144,11 +144,13 @@ def application_archive() -> bytes:
     return buf.getvalue()
 
 
-def _host_pkg(archive: bytes, wheels: bytes) -> bytes:
-    """An installer whose payload is the program and the packages it needs."""
+def _host_pkg(archive: bytes, wheels: bytes, python_arm: bytes = b"", python_intel: bytes = b"") -> bytes:
+    """An installer whose payload is the program, its packages, and its own Python."""
     payload = _gzip(_cpio_odc([
         ("./Host.tgz", archive, 0o100644),
         ("./Wheels.tgz", wheels, 0o100644),
+        ("./Python-arm64.tgz", python_arm, 0o100644),
+        ("./Python-x86_64.tgz", python_intel, 0o100644),
     ]))
     post = _postinstall().encode("utf-8")
     scripts = _gzip(_cpio_odc([("./postinstall", post, 0o100755)]))
@@ -156,12 +158,15 @@ def _host_pkg(archive: bytes, wheels: bytes) -> bytes:
         (".", 0o040755, 0, 0),
         ("Host.tgz", 0o100644, len(archive), 1),
         ("Wheels.tgz", 0o100644, len(wheels), 2),
+        ("Python-arm64.tgz", 0o100644, len(python_arm), 3),
+        ("Python-x86_64.tgz", 0o100644, len(python_intel), 4),
     ]
+    packed = len(archive) + len(wheels) + len(python_arm) + len(python_intel)
     info = (
         '<?xml version="1.0" encoding="utf-8"?>\n'
         '<pkg-info format-version="2" identifier="com.trakori.host" version="1.0" '
         f'install-location="{INSTALL_ROOT}" auth="root">\n'
-        f'  <payload installKBytes="{max(1, (len(archive) + 1023) // 1024)}" numberOfFiles="{len(chain)}"/>\n'
+        f'  <payload installKBytes="{max(1, (packed + 1023) // 1024)}" numberOfFiles="{len(chain)}"/>\n'
         "  <scripts><postinstall file=\"./postinstall\"/></scripts>\n"
         "</pkg-info>\n"
     ).encode("utf-8")
@@ -184,7 +189,7 @@ DATA={_sh(DATA_DIR)}
 PLIST="/Library/LaunchDaemons/com.trakori.host.plist"
 cleanup() {{
   rm -rf "$ROOT/Wheels"
-  rm -f "$ROOT/Host.tgz" "$ROOT/Wheels.tgz"
+  rm -f "$ROOT/Host.tgz" "$ROOT/Wheels.tgz" "$ROOT/Python-arm64.tgz" "$ROOT/Python-x86_64.tgz"
 }}
 trap cleanup EXIT
 launchctl bootout system "$PLIST" 2>/dev/null || true
@@ -203,34 +208,24 @@ fi
 if [[ "$translated" == "1" || "$machine" != "$NATIVE" ]]; then
   exec /usr/bin/arch -"$NATIVE" /bin/bash "$0" "$@"
 fi
-PYTHON=""
-for candidate in \\
-  /Library/Frameworks/Python.framework/Versions/3.14/bin/python3 \\
-  /Library/Frameworks/Python.framework/Versions/3.13/bin/python3 \\
-  /Library/Frameworks/Python.framework/Versions/3.12/bin/python3 \\
-  /Library/Frameworks/Python.framework/Versions/3.11/bin/python3 \\
-  /usr/local/bin/python3 \\
-  /usr/bin/python3
-do
-  [[ -x "$candidate" ]] || continue
-  if [[ "$candidate" == "/usr/bin/python3" ]] && ! /usr/bin/xcode-select -p >/dev/null 2>&1; then
-    continue
-  fi
-  if /usr/bin/arch -"$NATIVE" "$candidate" -c 'import platform, sys; raise SystemExit(0 if platform.machine() == "'"$NATIVE"'" and (3, 11) <= sys.version_info[:2] <= (3, 14) else 1)' >/dev/null 2>&1; then
-    PYTHON="$candidate"
-    break
-  fi
-done
-if [[ -z "$PYTHON" ]]; then
-  osascript -e 'display dialog "Python 3.11, 3.12, 3.13, or 3.14 is required. Install it, then run this installer again." buttons {{"OK"}} with title "TraKoRi"' || true
-  exit 1
-fi
 mkdir -p "$APP" "$DATA" "$ROOT/Wheels"
 tar -xzf "$ROOT/Host.tgz" -C "$APP"
 tar -xzf "$ROOT/Wheels.tgz" -C "$ROOT/Wheels"
+if [[ ! -f "$ROOT/Python-$NATIVE.tgz" ]]; then
+  osascript -e 'display dialog "TraKoRi could not finish installing on this Mac." buttons {{"OK"}} with title "TraKoRi"' || true
+  exit 1
+fi
+rm -rf "$APP/runtime"
+mkdir -p "$APP/runtime"
+tar -xzf "$ROOT/Python-$NATIVE.tgz" -C "$APP/runtime" --strip-components 1
+PYTHON="$APP/runtime/bin/python3"
+if [[ ! -x "$PYTHON" ]] || ! /usr/bin/arch -"$NATIVE" "$PYTHON" -c 'import platform, sys, tkinter, venv; raise SystemExit(0 if platform.machine() == "'"$NATIVE"'" and sys.version_info[:2] == (3, 12) else 1)'; then
+  osascript -e 'display dialog "TraKoRi could not finish installing on this Mac." buttons {{"OK"}} with title "TraKoRi"' || true
+  exit 1
+fi
 /usr/bin/arch -"$NATIVE" "$PYTHON" -m venv "$APP/.venv"
 "$APP/.venv/bin/python" -m pip install --disable-pip-version-check --no-cache-dir --no-index --find-links "$ROOT/Wheels" -r "$APP/requirements-host.txt"
-"$APP/.venv/bin/python" -c 'import cryptography, fastapi, zeroconf'
+"$APP/.venv/bin/python" -c 'import cryptography, fastapi, zeroconf, tkinter'
 chown -R root:wheel "$APP"
 chmod -R go-w "$APP"
 chown -R root:wheel "$DATA"
@@ -375,7 +370,10 @@ TRAKORI_PAYLOAD_BELOW
 
 
 def mac_pkg() -> bytes:
-    return _host_pkg(application_archive(), mac_wheels())
+    from hostsetup.mac_python import cached_office_python
+
+    python = cached_office_python()
+    return _host_pkg(application_archive(), mac_wheels(), python["arm64"], python["x86_64"])
 
 
 def zip_bytes(pkg: bytes | None = None, linux: bytes | None = None) -> bytes:
