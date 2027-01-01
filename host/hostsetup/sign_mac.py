@@ -188,7 +188,7 @@ def notarize(path: Path, staple: bool = True) -> None:
         run(["xcrun", "stapler", "staple", str(path)])
 
 
-def apple_office_pkg(archive: bytes, wheels: bytes, destination: Path, python: dict[str, bytes]) -> None:
+def apple_office_pkg(archive: bytes, wheels: bytes, destination: Path, python: dict[str, bytes], app: Path) -> None:
     """Build a flat installer with Apple's pkgbuild, which productsign can read."""
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
@@ -200,6 +200,9 @@ def apple_office_pkg(archive: bytes, wheels: bytes, destination: Path, python: d
         (payload / "Wheels.tgz").write_bytes(wheels)
         (payload / "Python-arm64.tgz").write_bytes(python["arm64"])
         (payload / "Python-x86_64.tgz").write_bytes(python["x86_64"])
+        if not app.is_dir():
+            raise SystemExit("The signed TraKoRi Mac app is missing.")
+        run(["ditto", str(app), str(payload / "TraKoRi.app")])
         post = scripts / "postinstall"
         post.write_text(_postinstall(), encoding="utf-8", newline="\n")
         post.chmod(0o755)
@@ -234,22 +237,36 @@ def apple_office_pkg(archive: bytes, wheels: bytes, destination: Path, python: d
 
 
 def build_office(application: str, installer: str) -> None:
-    from hostsetup.mac_bundle import prepare_office_bundle
+    from hostsetup.mac_bundle import LAUNCHER, prepare_office_app, prepare_office_bundle
 
     prepare_office_bundle()
-    from hostsetup.mac_bundle import LAUNCHER
-
     run([
         "codesign", "--force", "--timestamp", "--options", "runtime",
+        "--entitlements", str(ENTITLEMENTS),
         "--sign", application, str(LAUNCHER),
     ])
+    office_app = prepare_office_app()
+    run([
+        "codesign", "--force", "--timestamp", "--options", "runtime",
+        "--entitlements", str(ENTITLEMENTS),
+        "--sign", application, str(office_app),
+    ])
+    run(["codesign", "--verify", "--deep", "--strict", str(office_app)])
+    submit = ROOT / "website" / "TraKoRi-Host-app.zip"
+    submit.parent.mkdir(parents=True, exist_ok=True)
+    if submit.exists():
+        submit.unlink()
+    run(["ditto", "-c", "-k", "--keepParent", str(office_app), str(submit)])
+    notarize(submit, staple=False)
+    run(["xcrun", "stapler", "staple", str(office_app)])
+    submit.unlink(missing_ok=True)
     archive = application_archive()
     from hostsetup.mac_python import prepare_office_python
 
     python = prepare_office_python(sign=lambda folder: sign_tree(folder, application))
     unsigned = ROOT / "website" / "TraKoRi-Host-unsigned.pkg"
     PKG_OUT.parent.mkdir(parents=True, exist_ok=True)
-    apple_office_pkg(archive, signed_wheels(application), unsigned, python)
+    apple_office_pkg(archive, signed_wheels(application), unsigned, python, office_app)
     run(["productsign", "--sign", installer, "--timestamp", str(unsigned), str(PKG_OUT)])
     unsigned.unlink(missing_ok=True)
     notarize(PKG_OUT)
@@ -282,10 +299,11 @@ def build_field(application: str, installer: str) -> None:
         raise SystemExit("The Field Tool Mac app is not universal.")
     sign_tree(FIELD_APP, application)
     run([
-        "codesign", "--force", "--deep", "--timestamp", "--options", "runtime",
+        "codesign", "--force", "--timestamp", "--options", "runtime",
         "--entitlements", str(ENTITLEMENTS),
         "--sign", application, str(FIELD_APP),
     ])
+    run(["codesign", "--verify", "--deep", "--strict", str(FIELD_APP)])
     submit = ROOT / "website" / "TraKoRi-Field-notarize.zip"
     submit.parent.mkdir(parents=True, exist_ok=True)
     if submit.exists():
@@ -334,9 +352,25 @@ def build_field_pkg(installer: str) -> None:
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
         component = folder / "TraKoRi-Field-component.pkg"
+        scripts = folder / "scripts"
+        scripts.mkdir()
+        post = scripts / "postinstall"
+        post.write_text(
+            """#!/bin/bash
+set -euo pipefail
+uid=$(stat -f %u /dev/console 2>/dev/null || true)
+if [[ -n "$uid" && "$uid" != "0" ]]; then
+  launchctl asuser "$uid" /usr/bin/open "/Applications/TraKoRi Field.app" 2>/dev/null || true
+fi
+""",
+            encoding="utf-8",
+            newline="\n",
+        )
+        post.chmod(0o755)
         run([
             "pkgbuild",
             "--component", str(FIELD_APP),
+            "--scripts", str(scripts),
             "--install-location", "/Applications",
             "--identifier", "com.trakori.field",
             "--version", "1.0.0",

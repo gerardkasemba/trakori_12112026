@@ -386,6 +386,41 @@ def agent_window(url: str, *, tray: bool = False, start_hidden: bool = False, ru
     return None
 
 
+def field_window(url: str) -> None:
+    """Keep TraKoRi Field visible on a Mac. Closing this window stops the tool."""
+    import tkinter as tk
+
+    root = tk.Tk()
+    root.title("TraKoRi Field")
+    _use_window_icon(root)
+    root.resizable(False, False)
+    root.configure(bg="#f3efe6")
+    ink = "#1c2430"
+    muted = "#5e6876"
+    paper = "#f3efe6"
+    tk.Label(root, text="TraKoRi Field", bg=paper, fg=ink, font=("Segoe UI", 16, "bold")).pack(pady=(22, 6))
+    tk.Label(
+        root, text="This tool is running on this Mac. Leave this window open while you work.",
+        bg=paper, fg=muted, wraplength=400, justify="center", font=("Segoe UI", 10),
+    ).pack(padx=28)
+    tk.Label(root, text=url, bg=paper, fg=ink, font=("Segoe UI", 13)).pack(pady=(14, 2))
+    row = tk.Frame(root, bg=paper)
+    row.pack(pady=(14, 22))
+    tk.Button(
+        row, text="Open", command=lambda: webbrowser.open(url), bg="#3d5a2c", fg="white",
+        activebackground="#314a23", activeforeground="white", relief="flat",
+        padx=14, pady=6, font=("Segoe UI", 10),
+    ).pack(side="left", padx=4)
+    tk.Button(
+        row, text="Quit", command=root.destroy, bg="#efe8da", fg=ink,
+        activebackground="#e3dccf", activeforeground=ink, relief="flat",
+        padx=14, pady=6, font=("Segoe UI", 10),
+    ).pack(side="left", padx=4)
+    _place_window(root)
+    root.deiconify()
+    root.mainloop()
+
+
 def _install_tray(root, show, refresh) -> None:  # noqa: ANN001
     import ctypes
     from ctypes import wintypes

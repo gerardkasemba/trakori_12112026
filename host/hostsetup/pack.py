@@ -189,6 +189,7 @@ DATA={_sh(DATA_DIR)}
 PLIST="/Library/LaunchDaemons/com.trakori.host.plist"
 cleanup() {{
   rm -rf "$ROOT/Wheels"
+  rm -rf "$ROOT/TraKoRi.app"
   rm -f "$ROOT/Host.tgz" "$ROOT/Wheels.tgz" "$ROOT/Python-arm64.tgz" "$ROOT/Python-x86_64.tgz"
 }}
 trap cleanup EXIT
@@ -254,41 +255,12 @@ EOF
 chown root:wheel "$PLIST"
 chmod 644 "$PLIST"
 launchctl bootstrap system "$PLIST" 2>/dev/null || launchctl load -w "$PLIST"
-BUNDLE="/Applications/TraKoRi.app"
-rm -rf "$BUNDLE"
-mkdir -p "$BUNDLE/Contents/MacOS" "$BUNDLE/Contents/Resources"
-if [[ -f "$APP/trakori/static/trakori.icns" ]]; then
-  cp "$APP/trakori/static/trakori.icns" "$BUNDLE/Contents/Resources/TraKoRi.icns"
+if [[ ! -d "$ROOT/TraKoRi.app" ]]; then
+  osascript -e 'display dialog "TraKoRi could not finish installing on this Mac." buttons {{"OK"}} with title "TraKoRi"' || true
+  exit 1
 fi
-if [[ -f "$APP/installer/mac_launch" ]]; then
-  cp "$APP/installer/mac_launch" "$BUNDLE/Contents/MacOS/TraKoRi"
-else
-  cat > "$BUNDLE/Contents/MacOS/TraKoRi" <<'LAUNCH'
-#!/bin/bash
-unset TRAKORI_DATA_DIR
-cd "/Library/Application Support/TraKoRi/Host"
-exec ./.venv/bin/python -m trakori --window
-LAUNCH
-fi
-chmod 755 "$BUNDLE/Contents/MacOS/TraKoRi"
-cat > "$BUNDLE/Contents/Info.plist" <<'PLIST'
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
-  <key>CFBundleName</key><string>TraKoRi</string>
-  <key>CFBundleDisplayName</key><string>TraKoRi</string>
-  <key>CFBundleIdentifier</key><string>com.trakori.host.window</string>
-  <key>CFBundleVersion</key><string>1.0.0</string>
-  <key>CFBundleShortVersionString</key><string>1.0.0</string>
-  <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleExecutable</key><string>TraKoRi</string>
-  <key>CFBundleIconFile</key><string>TraKoRi</string>
-  <key>LSMinimumSystemVersion</key><string>12.0</string>
-  <key>NSHighResolutionCapable</key><true/>
-</dict></plist>
-PLIST
-chown -R root:wheel "$BUNDLE"
-chmod -R go-w "$BUNDLE"
+rm -rf "/Applications/TraKoRi.app"
+ditto "$ROOT/TraKoRi.app" "/Applications/TraKoRi.app"
 AGENT="/Library/LaunchAgents/com.trakori.host.window.plist"
 launchctl bootout "gui/$(stat -f %u /dev/console 2>/dev/null || echo 0)" "$AGENT" 2>/dev/null || true
 cat > "$AGENT" <<'EOF'

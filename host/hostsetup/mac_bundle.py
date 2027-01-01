@@ -16,6 +16,7 @@ PNG = ROOT / "trakori" / "static" / "trakori-mac.png"
 ICNS = ROOT / "trakori" / "static" / "trakori.icns"
 LAUNCHER = ROOT / "installer" / "mac_launch"
 LAUNCHER_SRC = ROOT / "installer" / "mac_launch.c"
+OFFICE_APP = ROOT / "dist" / "TraKoRi.app"
 
 
 def run(command: list[str]) -> None:
@@ -75,6 +76,43 @@ def ensure_launcher() -> Path:
 def prepare_office_bundle() -> None:
     ensure_icns()
     ensure_launcher()
+
+
+def prepare_office_app() -> Path:
+    """Build TraKoRi.app on the Mac so the installer can copy a signed app."""
+    if sys.platform != "darwin":
+        raise SystemExit("The Mac office app is built on macOS.")
+    ensure_icns()
+    if not LAUNCHER.is_file():
+        raise SystemExit("The Mac launcher is missing.")
+    if OFFICE_APP.exists():
+        shutil.rmtree(OFFICE_APP)
+    macos = OFFICE_APP / "Contents" / "MacOS"
+    resources = OFFICE_APP / "Contents" / "Resources"
+    macos.mkdir(parents=True)
+    resources.mkdir(parents=True)
+    shutil.copy2(ICNS, resources / "TraKoRi.icns")
+    shutil.copy2(LAUNCHER, macos / "TraKoRi")
+    (macos / "TraKoRi").chmod(0o755)
+    (OFFICE_APP / "Contents" / "Info.plist").write_text(
+        """<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleName</key><string>TraKoRi</string>
+  <key>CFBundleDisplayName</key><string>TraKoRi</string>
+  <key>CFBundleIdentifier</key><string>com.trakori.host.window</string>
+  <key>CFBundleVersion</key><string>1.0.0</string>
+  <key>CFBundleShortVersionString</key><string>1.0.0</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleExecutable</key><string>TraKoRi</string>
+  <key>CFBundleIconFile</key><string>TraKoRi</string>
+  <key>LSMinimumSystemVersion</key><string>12.0</string>
+  <key>NSHighResolutionCapable</key><true/>
+</dict></plist>
+""",
+        encoding="utf-8",
+    )
+    return OFFICE_APP
 
 
 def prepare_field_icon() -> Path:

@@ -6,7 +6,7 @@ from PyInstaller.utils.hooks import collect_submodules
 _MAC_ARCH = os.environ.get("TRAKORI_MAC_ARCH") or ("arm64" if platform.machine() == "arm64" else "x86_64")
 _MAC_ICON = os.environ.get("TRAKORI_MAC_ICON") or "trakori/static/trakori.icns"
 
-hiddenimports = ['zeroconf', 'uvicorn.logging', 'uvicorn.loops', 'uvicorn.loops.auto', 'uvicorn.protocols.http.auto', 'uvicorn.protocols.websockets.auto', 'uvicorn.lifespan.on', 'multipart', 'jinja2']
+hiddenimports = ['zeroconf', 'uvicorn.logging', 'uvicorn.loops', 'uvicorn.loops.auto', 'uvicorn.protocols.http.auto', 'uvicorn.protocols.websockets.auto', 'uvicorn.lifespan.on', 'multipart', 'jinja2', 'tkinter']
 hiddenimports += collect_submodules('trakori')
 
 a = Analysis(

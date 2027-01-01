@@ -80,7 +80,6 @@ class MacLaunchTests(unittest.TestCase):
 
         script = _postinstall()
         self.assertIn("com.trakori.host.window", script)
-        self.assertIn("--window", script)
         self.assertIn("TRAKORI_NO_WINDOW", script)
         self.assertIn("x86_64", script)
         self.assertIn("arm64", script)
@@ -88,11 +87,14 @@ class MacLaunchTests(unittest.TestCase):
         self.assertIn("runtime/bin/python3", script)
         self.assertNotIn("Python 3.11, 3.12, 3.13, or 3.14 is required", script)
         self.assertIn("/Applications/TraKoRi.app", script)
-        self.assertIn("TraKoRi.icns", script)
+        self.assertIn("ditto", script)
+        self.assertNotIn("CFBundleIconFile", script)
         self.assertIn("/usr/bin/open", script)
         self.assertIn("com.trakori.host.window", script)
         source = Path(__file__).resolve().parents[1] / "installer" / "mac_launch.c"
-        self.assertIn("TRAKORI_FROM_APP", source.read_text(encoding="utf-8"))
+        text = source.read_text(encoding="utf-8")
+        self.assertIn("TRAKORI_FROM_APP", text)
+        self.assertIn("--window", text)
 
 
 if __name__ == "__main__":
