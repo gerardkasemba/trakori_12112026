@@ -108,6 +108,12 @@ publish a release:
 - `APPLE_API_KEY_ID`: the API Key ID
 - `APPLE_API_ISSUER_ID`: the API Issuer ID
 
+On Windows, write each base64 secret as plain text, not UTF-16:
+
+```powershell
+[IO.File]::WriteAllText("$folder\MAC_CERT_P12_BASE64.txt", [Convert]::ToBase64String([IO.File]::ReadAllBytes("$folder\trakori-application.p12")))
+```
+
 Do not commit the certificates, the private keys, the `.p8` file, or those passwords.
 
 ### 4. Point the host at your cloud
