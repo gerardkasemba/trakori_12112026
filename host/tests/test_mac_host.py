@@ -1,6 +1,8 @@
 """Mac office host: driver packages, saved keys, and the window process."""
 import io
 import os
+import socket
+import sys
 import tempfile
 import unittest
 import zipfile
@@ -103,6 +105,48 @@ class MacLaunchTests(unittest.TestCase):
         text = source.read_text(encoding="utf-8")
         self.assertIn("TRAKORI_FROM_APP", text)
         self.assertIn("--window", text)
+
+    def test_the_mac_field_build_carries_the_window_files(self):
+        from hostsetup import nuitka_field_mac
+
+        with patch("hostsetup.nuitka_field_mac.subprocess.run") as ran:
+            with self.assertRaises(SystemExit):
+                nuitka_field_mac.build("arm64", Path("icon.icns"))
+        self.assertIn("--enable-plugin=tk-inter", ran.call_args.args[0])
+
+    def test_the_field_page_stays_up_when_the_mac_window_fails(self):
+        import threading
+        import urllib.request
+
+        from trakori import __main__ as entry
+
+        folder = tempfile.mkdtemp(prefix="trakori-field-window-")
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            port = probe.getsockname()[1]
+        opened = []
+        failed = threading.Event()
+
+        def browser(url):
+            with urllib.request.urlopen(url, timeout=5) as answer:
+                opened.append(answer.status)
+
+        with patch.dict(os.environ, {"TRAKORI_DATA_DIR": folder, "TRAKORI_FIELD_PORT": str(port)}), \
+                patch.object(entry, "sys", wraps=sys) as fake_sys, \
+                patch.object(entry, "_configure_logging"), \
+                patch.object(entry, "_start_field_seen"), \
+                patch.object(entry, "show_window", return_value=True), \
+                patch.object(entry, "_record_field_error", side_effect=failed.set), \
+                patch("webbrowser.open", side_effect=browser), \
+                patch("trakori.window.field_window", side_effect=RuntimeError("no init.tcl")):
+            fake_sys.platform = "darwin"
+            tool = threading.Thread(target=entry._run_field, daemon=True)
+            tool.start()
+            self.assertTrue(failed.wait(30))
+            self.assertEqual(opened, [200])
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=5) as answer:
+                self.assertEqual(answer.status, 200)
+            self.assertTrue(tool.is_alive())
 
     def test_field_mac_data_moves_out_of_the_program_folder(self):
         from hostsetup import sign_mac

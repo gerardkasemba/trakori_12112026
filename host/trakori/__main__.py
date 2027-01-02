@@ -108,7 +108,6 @@ def _start_field_seen() -> None:
 
 
 def _run_field() -> None:
-    import time
     import webbrowser
 
     import uvicorn
@@ -132,17 +131,51 @@ def _run_field() -> None:
         daemon=True,
     )
     server.start()
-    time.sleep(0.6)
+    if not _wait_for_page(port, server):
+        raise RuntimeError(f"The Field Tool page did not start on {url}")
     try:
         webbrowser.open(url)
     except Exception:
         logging.getLogger("trakori").info("Open %s in a browser.", url)
     if sys.platform == "darwin":
-        from .window import field_window
+        try:
+            from .window import field_window
 
-        field_window(url)
-        return
+            field_window(url)
+            return
+        except Exception:
+            # The page is the tool. Keep it running when the small window cannot open.
+            logging.getLogger("trakori").exception("The Field Tool window could not open.")
+            _record_field_error()
     server.join()
+
+
+def _wait_for_page(port: int, server: threading.Thread, seconds: float = 45) -> bool:
+    """A first open on a Mac can be slow. Open the browser once the page can answer."""
+    import socket
+    import time
+
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=1):
+                return True
+        except OSError:
+            if not server.is_alive():
+                return False
+            time.sleep(0.1)
+    return False
+
+
+def _record_field_error() -> None:
+    import traceback
+
+    path = Path.home() / "Library" / "Logs" / "trakori-field-error.txt"
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(traceback.format_exc(), encoding="utf-8")
+    except OSError:
+        logging.getLogger("trakori").info("The Field Tool error file could not be saved.")
 
 
 def main() -> None:

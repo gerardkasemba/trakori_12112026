@@ -152,10 +152,11 @@ def build_field() -> None:
     env = intel_env()
     env["TRAKORI_MAC_ARCH"] = "x86_64"
     env["TRAKORI_MAC_ICON"] = str(icon)
-    from hostsetup.nuitka_field_mac import build as build_field_mac
+    from hostsetup.nuitka_field_mac import build as build_field_mac, smoke
     build_field_mac("x86_64", icon)
     if not FIELD_APP.is_dir():
         raise SystemExit("The Intel Field Tool Mac app was not built.")
+    smoke(FIELD_APP)
     if INTEL_FIELD.exists():
         shutil.rmtree(INTEL_FIELD)
     INTEL_FIELD.mkdir(parents=True)

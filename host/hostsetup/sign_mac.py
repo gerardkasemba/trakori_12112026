@@ -404,7 +404,7 @@ def build_field(application: str, installer: str) -> None:
     env = os.environ.copy()
     env["TRAKORI_MAC_ARCH"] = "arm64"
     env["TRAKORI_MAC_ICON"] = str(icon)
-    from hostsetup.nuitka_field_mac import build as build_field_mac
+    from hostsetup.nuitka_field_mac import build as build_field_mac, smoke
     build_field_mac("arm64", icon)
     if not FIELD_APP.is_dir():
         raise SystemExit("The Field Tool Mac app was not built.")
@@ -426,6 +426,8 @@ def build_field(application: str, installer: str) -> None:
         "--entitlements", str(ENTITLEMENTS),
         "--sign", application, str(FIELD_APP),
     ])
+    run(["codesign", "--verify", "--deep", "--strict", str(FIELD_APP)])
+    smoke(FIELD_APP)
     run(["codesign", "--verify", "--deep", "--strict", str(FIELD_APP)])
     submit = ROOT / "website" / "TraKoRi-Field-notarize.zip"
     submit.parent.mkdir(parents=True, exist_ok=True)
