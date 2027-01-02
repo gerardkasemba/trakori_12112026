@@ -41,7 +41,13 @@ ENTITLEMENTS = ROOT / "installer" / "macos-entitlements.plist"
 
 
 def run(command: list[str], **kwargs) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(command, check=True, text=True, **kwargs)
+    try:
+        return subprocess.run(command, check=True, text=True, **kwargs)
+    except subprocess.CalledProcessError as exc:
+        detail = (exc.stderr or exc.stdout or "").strip()
+        if detail:
+            raise SystemExit(detail) from exc
+        raise
 
 
 def need(name: str) -> str:
@@ -70,7 +76,18 @@ def macho(path: Path) -> bool:
     return "Mach-O" in kind
 
 
+def strip_signature(path: Path) -> None:
+    """lipo leaves a broken signature on a joined Mac program. Remove it before signing."""
+    subprocess.run(
+        ["codesign", "--remove-signature", str(path)],
+        check=False,
+        text=True,
+        capture_output=True,
+    )
+
+
 def sign_macho(path: Path, identity: str) -> None:
+    strip_signature(path)
     run([
         "codesign", "--force", "--timestamp", "--options", "runtime",
         "--entitlements", str(ENTITLEMENTS),
@@ -126,7 +143,10 @@ def universal_field_app(arm: Path, intel: Path, destination: Path) -> None:
             combined = folder / "universal"
             _thin(target, "arm64", arm_thin)
             _thin(other, "x86_64", intel_thin)
+            strip_signature(arm_thin)
+            strip_signature(intel_thin)
             run(["lipo", "-create", str(arm_thin), str(intel_thin), "-output", str(combined)])
+            strip_signature(combined)
             shutil.copy2(combined, target)
             target.chmod(mode)
             arches = macho_arches(target)
@@ -326,6 +346,7 @@ def build_field(application: str, installer: str) -> None:
     if "arm64" not in arches or "x86_64" not in arches:
         raise SystemExit("The Field Tool Mac app is not universal.")
     sign_tree(FIELD_APP, application)
+    strip_signature(FIELD_APP)
     run([
         "codesign", "--force", "--timestamp", "--options", "runtime",
         "--entitlements", str(ENTITLEMENTS),
