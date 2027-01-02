@@ -116,6 +116,7 @@ def _run_field() -> None:
     from .fieldweb import create_app, field_port
 
     _field_data_dir()
+    os.environ["TRAKORI_FIELD_THIN"] = "1"
     _configure_logging()
     port = field_port()
     url = f"http://127.0.0.1:{port}/"

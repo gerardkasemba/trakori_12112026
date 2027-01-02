@@ -52,7 +52,7 @@ export function FieldHome({ downloads }: { downloads: SiteDownloads }) {
               Connect on LinkedIn
             </a>
           </div>
-          <p className="mt-5 text-sm text-ink/55">Windows, Mac, or Linux · free · no account · passwords you type stay on your laptop.</p>
+          <p className="mt-5 text-sm text-ink/55">Windows, Mac, or Linux · free · needs internet and a Field Tool key for a pull or push.</p>
         </section>
 
         <section className="border-b border-line py-14">
@@ -61,8 +61,8 @@ export function FieldHome({ downloads }: { downloads: SiteDownloads }) {
               <h2 className="mb-5 text-2xl font-bold tracking-tight text-ink">What TraKoRi is</h2>
               <p className="mb-4 text-base leading-relaxed text-ink/80">
                 The Field Tool runs on your own laptop. Find a copier, pull its address book and mail settings,
-                then save them as a file or push them straight onto the next machine. No office server, no account,
-                nothing to set up, open it, connect to the copier in front of you, and work.
+                then save them as a file or push them straight onto the next machine. The laptop talks to the copier.
+                TraKoRi reads and writes the brand settings. A pull or push needs internet and a free Field Tool key.
               </p>
               <p className="text-base leading-relaxed text-ink/80">
                 It works across the brands most of us touch every day, Kyocera, Canon, Ricoh, HP, Xerox, Lexmark,

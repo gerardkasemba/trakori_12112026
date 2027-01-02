@@ -181,6 +181,28 @@
   </div>
 </div>
 
+<div id="keyGate" class="gate hide">
+  <div class="gate-card">
+    <div class="gate-art"><img src="/static/field-hero.jpg" alt=""/></div>
+    <div class="gate-body">
+      <img class="logo" src="/static/trakori-logo.svg" alt="TraKoRi"/>
+      <p class="eyebrow" style="margin-top:1rem">Field Tool key</p>
+      <h1>Connect this laptop</h1>
+      <p class="lead">The Field Tool needs internet and a free key. Brand reading and writing stay on TraKoRi. This laptop only talks to the copier on this network.</p>
+      <label class="check" style="display:block;margin-top:1rem">Field Tool key
+        <input id="fieldKey" type="text" autocomplete="off" spellcheck="false" placeholder="TF-XXXX-XXXX-XXXX-XXXX" style="display:block;width:100%;margin-top:0.4rem"/>
+      </label>
+      <button class="btn btn-accent" id="keyBtn" type="button" style="margin-top:1rem">Use this key</button>
+      <label class="check" style="display:block;margin-top:1.2rem">Or get a free key
+        <input id="fieldEmail" type="email" autocomplete="email" placeholder="Email, or leave blank" style="display:block;width:100%;margin-top:0.4rem"/>
+      </label>
+      <button class="btn" id="keyRequestBtn" type="button" style="margin-top:0.8rem">Get a free key</button>
+      <div id="keyError" class="error hide"></div>
+      <p class="small muted" id="keyIssued" style="margin-top:0.8rem"></p>
+    </div>
+  </div>
+</div>
+
 <div id="app" class="{{APP_HIDE}}">
 <div class="shell" id="shell">
   <aside class="sidebar" id="sidebar">
@@ -222,8 +244,8 @@
           <div class="hero-copy">
             <p class="eyebrow">Free standalone tool</p>
             <h1>Move a copier's address book &amp; scan-to-email</h1>
-            <p class="lead">Build or edit the address book and scan-to-email on this laptop. Find a copier when you need to pull or send. This stays on this computer. No account is needed.</p>
-            <p class="trust">Passwords you type stay on this laptop. Feedback is sent only if you choose Leave feedback.</p>
+            <p class="lead">Build or edit the address book and scan-to-email on this laptop. Find a copier when you need to pull or send. Pulling and sending need internet and a Field Tool key.</p>
+            <p class="trust">The saved profile stays on this laptop. A pull or push sends the copier pages, and the passwords needed for that job, to TraKoRi for that job only.</p>
           </div>
         </div>
         <section class="card feedback-call">
@@ -921,19 +943,53 @@
   }
   function openApp() {
     $("gate").classList.add("hide");
+    $("keyGate").classList.add("hide");
     $("app").classList.remove("hide");
+  }
+  function openKey() {
+    $("gate").classList.add("hide");
+    $("app").classList.add("hide");
+    $("keyGate").classList.remove("hide");
+  }
+  async function afterAgree() {
+    const state = await fetch("/api/state").then((response) => response.json());
+    if (state.needs_key) openKey();
+    else openApp();
   }
   $("agreeCheck").addEventListener("change", () => { $("agreeBtn").disabled = !$("agreeCheck").checked; });
   $("agreeBtn").addEventListener("click", async () => {
     showError("agreeError", "");
     try {
       await post("/api/agree", new FormData());
-      openApp();
+      await afterAgree();
     } catch (err) {
       showError("agreeError", err.message);
     }
   });
-  if (agreedAtLoad) openApp();
+  $("keyBtn").addEventListener("click", async () => {
+    showError("keyError", "");
+    const body = new FormData();
+    body.set("key", $("fieldKey").value);
+    try {
+      await post("/api/key", body);
+      openApp();
+    } catch (err) {
+      showError("keyError", err.message);
+    }
+  });
+  $("keyRequestBtn").addEventListener("click", async () => {
+    showError("keyError", "");
+    const body = new FormData();
+    body.set("email", $("fieldEmail").value);
+    try {
+      const answer = await post("/api/key/request", body);
+      $("keyIssued").textContent = answer.key ? ("Your Field Tool key is " + answer.key + ". Keep it. It will not be shown again.") : "";
+      openApp();
+    } catch (err) {
+      showError("keyError", err.message);
+    }
+  });
+  if (agreedAtLoad) afterAgree();
   $("navToggle").addEventListener("click", () => {
     const open = $("shell").classList.toggle("nav-open");
     document.querySelector(".bar").classList.toggle("open", open);

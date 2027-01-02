@@ -18,8 +18,8 @@ from pathlib import Path
 from typing import Any
 
 from . import __version__
-from .copierbook import family, label
-from .copiersync import finish_email, office_address, person_fields
+from .addressfmt import finish_email, office_address, person_fields
+from .brands import family, label
 
 SCHEMA = 1
 BRANDS = ("Kyocera", "Canon", "Ricoh", "HP", "Xerox", "Lexmark", "Toshiba")
@@ -38,6 +38,11 @@ class FieldError(Exception):
 def simulate() -> bool:
     from . import config
     return config.simulate()
+
+
+def thin() -> bool:
+    """The shipped Field Tool relays copier pages. Brand parsers stay on the server."""
+    return (os.environ.get("TRAKORI_FIELD_THIN") or "").strip() == "1"
 
 
 def clean_ip(value: str) -> str:
@@ -218,6 +223,26 @@ def pull(ip: str, brand: str, user: str, password: str) -> dict[str, Any]:
         "ip_address": ip,
         "serial_number": found["serial"],
     }
+    if thin():
+        from . import fieldlink
+        answer = fieldlink.run("pull", {"printer": printer, "user": user, "password": password}, ip)
+        profile = answer.get("profile") if isinstance(answer.get("profile"), dict) else None
+        if not profile:
+            raise FieldError("TraKoRi did not return the copier profile.")
+        return public_profile(profile)
+    return pull_known(printer, user, password)
+
+
+def pull_known(printer: dict[str, Any], user: str, password: str) -> dict[str, Any]:
+    """Read a copier the laptop has already found. The server uses this with the relay."""
+    user = str(user or "").strip() or "admin"
+    password = str(password or "")
+    brand_used = str(printer.get("brand") or "")
+    found = {
+        "model": str(printer.get("model") or ""),
+        "serial": str(printer.get("serial_number") or ""),
+    }
+    ip = str(printer.get("ip_address") or "")
     try:
         people = _pull_people(printer, user, password)
         smtp = _pull_smtp(printer, user, password)
@@ -297,6 +322,49 @@ def push(
         "model": found["model"] or brand_used,
         "ip_address": ip,
     }
+    if thin():
+        from . import fieldlink
+        answer = fieldlink.run("push", {
+            "profile": profile,
+            "printer": printer,
+            "user": user,
+            "password": password,
+            "smtp_password": smtp_password,
+            "folder_password": folder_password,
+            "move_book": move_book,
+            "move_smtp": move_smtp,
+        }, ip)
+        result = answer.get("result") if isinstance(answer.get("result"), dict) else None
+        if not result:
+            raise FieldError("TraKoRi did not return the push result.")
+        return result
+    return push_known(
+        profile, printer, user, password,
+        smtp_password=smtp_password,
+        folder_password=folder_password,
+        move_book=move_book,
+        move_smtp=move_smtp,
+    )
+
+
+def push_known(
+    profile: dict[str, Any],
+    printer: dict[str, Any],
+    user: str,
+    password: str,
+    *,
+    smtp_password: str = "",
+    folder_password: str = "",
+    move_book: bool = True,
+    move_smtp: bool = True,
+) -> dict[str, Any]:
+    """Write a profile to a copier the laptop has already found."""
+    profile = public_profile(profile)
+    user = str(user or "").strip() or "admin"
+    password = str(password or "")
+    smtp_password = str(smtp_password or "")
+    folder_password = str(folder_password or "")
+    ip = str(printer.get("ip_address") or "")
     notes: list[str] = []
     try:
         if move_book:
@@ -694,7 +762,7 @@ def load_saved(name: str) -> dict[str, Any]:
 
 
 def apply_settings(profile: dict[str, Any], domain: str, pattern: str) -> dict[str, Any]:
-    from .copiersync import EMAIL_PATTERNS, clean_email_domain
+    from .addressfmt import EMAIL_PATTERNS, clean_email_domain
     profile = public_profile(profile)
     try:
         ending = clean_email_domain(domain)
@@ -819,9 +887,9 @@ def test_smtp(profile: dict[str, Any], password: str) -> str:
         if not str((profile.get("smtp") or {}).get("server") or "").strip():
             raise FieldError("Type the SMTP server first.")
         return "The mail server accepted the sign-in. A test message was sent to the sender email."
-    from . import copiersmtp
+    from .smtpcheck import check
     try:
-        return copiersmtp.check(smtp_view(profile, password))
+        return check(smtp_view(profile, password))
     except ValueError as exc:
         raise FieldError(_plain_error(str(exc), password)) from exc
 
@@ -837,6 +905,23 @@ def write_smtp(profile: dict[str, Any], ip: str, brand: str, user: str, password
     found = detect(ip)
     brand_used = chosen or found["brand"] or str(profile.get("source", {}).get("brand") or "")
     printer = {"brand": brand_used, "model": found["model"] or brand_used, "ip_address": ip}
+    if thin():
+        from . import fieldlink
+        answer = fieldlink.run("write_smtp", {
+            "profile": profile,
+            "printer": printer,
+            "user": user or "admin",
+            "password": password,
+            "smtp_password": smtp_password,
+        }, ip)
+        message = str(answer.get("message") or "")
+        if not message:
+            raise FieldError("TraKoRi did not return the scan-to-email result.")
+        return message
+    return write_smtp_known(profile, printer, user, password, smtp_password)
+
+
+def write_smtp_known(profile: dict[str, Any], printer: dict[str, Any], user: str, password: str, smtp_password: str) -> str:
     from . import copiersmtp
     try:
         return copiersmtp.push_smtp(printer, user or "admin", password, smtp_view(profile, smtp_password))
@@ -865,6 +950,25 @@ def pull_book_only(ip: str, brand: str, user: str, password: str) -> dict[str, A
         "ip_address": ip,
         "serial_number": found["serial"],
     }
+    if thin():
+        from . import fieldlink
+        answer = fieldlink.run("pull_book", {"printer": printer, "user": user, "password": password}, ip)
+        book = answer.get("book") if isinstance(answer.get("book"), dict) else None
+        if not book:
+            raise FieldError("TraKoRi did not return the address book.")
+        return book
+    return pull_book_known(printer, user, password)
+
+
+def pull_book_known(printer: dict[str, Any], user: str, password: str) -> dict[str, Any]:
+    user = str(user or "").strip() or "admin"
+    password = str(password or "")
+    brand_used = str(printer.get("brand") or "")
+    found = {
+        "model": str(printer.get("model") or ""),
+        "serial": str(printer.get("serial_number") or ""),
+    }
+    ip = str(printer.get("ip_address") or "")
     try:
         people = _pull_people(printer, user, password)
     except FieldError:
@@ -903,6 +1007,17 @@ def pull_smtp_only(ip: str, brand: str, user: str, password: str) -> dict[str, A
     found = detect(ip)
     brand_used = chosen or found["brand"]
     printer = {"brand": brand_used, "model": found["model"] or brand_used, "ip_address": ip}
+    if thin():
+        from . import fieldlink
+        answer = fieldlink.run("pull_smtp", {"printer": printer, "user": user or "admin", "password": password}, ip)
+        smtp = answer.get("smtp") if isinstance(answer.get("smtp"), dict) else None
+        if not smtp:
+            raise FieldError("TraKoRi did not return the scan-to-email settings.")
+        return smtp
+    return pull_smtp_known(printer, user, password)
+
+
+def pull_smtp_known(printer: dict[str, Any], user: str, password: str) -> dict[str, Any]:
     try:
         smtp = _pull_smtp(printer, user or "admin", password)
     except ValueError as exc:
@@ -928,7 +1043,7 @@ def test_folder(host: str, path: str, username: str, password: str) -> str:
 
 
 def certificates() -> list[dict[str, str]]:
-    from .copierbook import kyocera_certificates
+    from .brands import kyocera_certificates
     return kyocera_certificates()
 
 
@@ -1012,6 +1127,22 @@ def write_closed(profile: dict[str, Any], ip: str, brand: str, user: str, passwo
     found = detect(ip)
     brand_used = chosen or found["brand"] or str(profile.get("source", {}).get("brand") or "")
     printer = {"brand": brand_used, "model": found["model"] or brand_used, "ip_address": ip}
+    if thin():
+        from . import fieldlink
+        answer = fieldlink.run("write_closed", {
+            "printer": printer,
+            "user": user or "admin",
+            "password": password,
+            "changes": changes,
+        }, ip)
+        message = str(answer.get("message") or "")
+        if not message:
+            raise FieldError("TraKoRi did not return the TraKoRi SMTP result.")
+        return message
+    return write_closed_known(printer, user, password, changes)
+
+
+def write_closed_known(printer: dict[str, Any], user: str, password: str, changes: dict[str, str]) -> str:
     from . import copiersmtp
     try:
         return copiersmtp.push_smtp(printer, user or "admin", password, changes)

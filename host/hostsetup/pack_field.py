@@ -16,6 +16,19 @@ if str(ROOT) not in sys.path:
 
 from hostsetup.pack import application_files  # noqa: E402
 
+_SERVER_ONLY = {
+    "trakori/copierbook.py",
+    "trakori/copiersmtp.py",
+    "trakori/copiersync.py",
+    "trakori/brandsvc.py",
+    "trakori/fieldjobs.py",
+}
+
+
+def field_files() -> list[tuple[str, bytes]]:
+    """Field Tool files. Brand parsers stay off the download."""
+    return [(name, data) for name, data in application_files() if name not in _SERVER_ONLY]
+
 OUT = ROOT / "website" / "TraKoRi-Field.zip"
 
 
@@ -40,7 +53,7 @@ exec "$APP/.venv/bin/python" -m trakori --field
 def zip_bytes() -> bytes:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-        for name, data in application_files():
+        for name, data in field_files():
             archive.writestr(f"TraKoRi Field/app/{name}", data)
         mac = zipfile.ZipInfo("TraKoRi Field/TraKoRi-Field.command")
         mac.external_attr = 0o100755 << 16
@@ -53,9 +66,9 @@ def zip_bytes() -> bytes:
             "TraKoRi Field Tool\n\n"
             "On a Mac, open TraKoRi Field.app. If that app is not in this folder, open TraKoRi-Field.command.\n"
             "On Linux, run bash TraKoRi-Field.sh.\n"
-            "The tool opens in a browser on this computer. No account is needed.\n"
+            "The tool opens in a browser on this computer.\n"
             "Read the agreement and accept it before you connect to a copier.\n"
-            "Passwords you type stay on this laptop.\n",
+            "A pull or push needs internet and a Field Tool key.\n",
         )
         eula = ROOT / "installer" / "FIELD-EULA.txt"
         if eula.is_file():

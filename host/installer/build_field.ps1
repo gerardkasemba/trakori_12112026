@@ -3,7 +3,7 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 & "$PSScriptRoot\make_field_images.ps1"
-& .\.venv\Scripts\python.exe -m PyInstaller --noconfirm TraKoRiField.spec
+& "$PSScriptRoot\build_field_nuitka.ps1"
 & "$PSScriptRoot\sign_windows.ps1" -Path "$root\dist\TraKoRiField\TraKoRiField.exe"
 $iscc = @(
     "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe",

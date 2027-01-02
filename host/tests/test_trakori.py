@@ -2128,7 +2128,7 @@ class ScanBookTests(unittest.TestCase):
                 sent["to"] = message["To"]
 
         self.engine.db.set_setting("copier_smtp_password", secret)
-        with patch("trakori.copiersmtp.smtplib.SMTP", Fake):
+        with patch("trakori.smtpcheck.smtplib.SMTP", Fake):
             page = self.client.post("/scans/copier-smtp/test", data={
                 "smtp_host": "smtp.example.com",
                 "smtp_port": "587",
@@ -2153,7 +2153,7 @@ class ScanBookTests(unittest.TestCase):
             def login(self, user, password):
                 raise smtplib.SMTPAuthenticationError(535, b"secret-value refused")
 
-        with patch("trakori.copiersmtp.smtplib.SMTP", Refused):
+        with patch("trakori.smtpcheck.smtplib.SMTP", Refused):
             failed = self.client.post("/scans/copier-smtp/test", data={
                 "smtp_host": "smtp.example.com",
                 "smtp_port": "587",

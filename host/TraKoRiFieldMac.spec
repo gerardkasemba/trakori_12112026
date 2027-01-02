@@ -8,6 +8,7 @@ _MAC_ICON = os.environ.get("TRAKORI_MAC_ICON") or "trakori/static/trakori.icns"
 
 hiddenimports = ['zeroconf', 'uvicorn.logging', 'uvicorn.loops', 'uvicorn.loops.auto', 'uvicorn.protocols.http.auto', 'uvicorn.protocols.websockets.auto', 'uvicorn.lifespan.on', 'multipart', 'jinja2', 'tkinter']
 hiddenimports += collect_submodules('trakori')
+excludes = ['trakori.copierbook', 'trakori.copiersmtp', 'trakori.copiersync', 'trakori.brandsvc', 'trakori.fieldjobs']
 
 a = Analysis(
     ['installer/field_launch.py'],
@@ -18,7 +19,7 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=[],
+    excludes=excludes,
     noarchive=False,
     optimize=0,
 )

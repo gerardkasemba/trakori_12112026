@@ -1,5 +1,5 @@
 TraKoRi Field Tool Agreement
-December 24, 2026
+January 1, 2027
 
 1. Agreement
 
@@ -9,7 +9,7 @@ This Agreement is between TraKoRi and the technician or business that installs o
 
 The Field Tool is a free program that runs on your own laptop. It connects to one copier on the local network, reads the address book and scan-to-email settings, and can save those settings to a file or write them to another copier of the same brand.
 
-The Field Tool is a different program from the TraKoRi office host. It does not install a Windows service, and it does not require a TraKoRi account.
+The Field Tool is a different program from the TraKoRi office host. It does not install a Windows service. Pulling or sending a copier needs internet and a free Field Tool key. The laptop talks to the copier. TraKoRi reads and writes the brand settings for that job.
 
 3. Your authority
 
@@ -17,7 +17,7 @@ You may use the Field Tool only on copiers and networks you are authorized to se
 
 4. What stays on this laptop
 
-In this free Field Tool, the browser, the program, and the copier stay on your side. Passwords you type stay on this laptop and are used only to talk to the copier. The address book and copier settings stay on this laptop. If you choose Leave feedback, only the note you type is sent to TraKoRi.
+The browser and the saved profile stay on this laptop. The saved .trakori profile does not hold passwords. A pull or push sends the copier pages, and the passwords needed for that job, to TraKoRi so the brand settings can be read or written. TraKoRi uses that job data only to finish the pull or push, and does not keep the passwords after the job ends. If you choose Leave feedback, only the note you type is sent to TraKoRi.
 
 The saved .trakori profile holds the address book and the scan-to-email settings. It does not hold passwords. The copier does not give passwords back, so you re-enter the SMTP password, and any folder password, when you push.
 

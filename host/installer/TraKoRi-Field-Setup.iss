@@ -47,7 +47,7 @@ Filename: "{app}\TraKoRiField.exe"; Description: "Open TraKoRi Field Tool"; Flag
 
 [Messages]
 WelcomeLabel1=TraKoRi Field Tool
-WelcomeLabel2=This installs the free Field Tool on this laptop. It does not replace or stop the TraKoRi office Host. Read the agreement, then continue. The tool opens in a browser on this computer. No account is needed.
+WelcomeLabel2=This installs the free Field Tool on this laptop. It does not replace or stop the TraKoRi office Host. Read the agreement, then continue. The tool opens in a browser on this computer. A pull or push needs internet and a Field Tool key.
 LicenseLabel=Please read the TraKoRi Field Tool agreement.
 LicenseLabel3=You must accept the agreement before setup can continue.
 FinishedHeadingLabel=TraKoRi Field Tool is ready

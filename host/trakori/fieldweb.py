@@ -119,6 +119,7 @@ def create_app() -> FastAPI:
             profile = _PROFILE
         view = _view(profile)
         view["agreed"] = is_agreed()
+        view["needs_key"] = _needs_key()
         view["saved"] = field.saved_profiles()
         view["certificates"] = field.certificates()
         view["notices"] = field_notices()
@@ -127,7 +128,31 @@ def create_app() -> FastAPI:
     @app.post("/api/agree")
     def agree() -> JSONResponse:
         accept_agreement()
-        return JSONResponse({"ok": True, "agreed": True})
+        return JSONResponse({"ok": True, "agreed": True, "needs_key": _needs_key()})
+
+    @app.post("/api/key")
+    def save_key(key: str = Form("")) -> JSONResponse:
+        blocked = _need_agreement()
+        if blocked:
+            return blocked
+        from . import fieldlink
+        try:
+            fieldlink.check_key(key)
+        except field.FieldError as exc:
+            return _bad(str(exc))
+        return JSONResponse({"ok": True, "needs_key": False})
+
+    @app.post("/api/key/request")
+    def request_key(email: str = Form("")) -> JSONResponse:
+        blocked = _need_agreement()
+        if blocked:
+            return blocked
+        from . import fieldlink
+        try:
+            key = fieldlink.request_key(email)
+        except field.FieldError as exc:
+            return _bad(str(exc))
+        return JSONResponse({"ok": True, "needs_key": False, "key": key})
 
     @app.post("/api/feedback")
     def feedback(
@@ -163,7 +188,7 @@ def create_app() -> FastAPI:
         password: str = Form(""),
     ) -> JSONResponse:
         global _PROFILE
-        blocked = _need_agreement()
+        blocked = _need_key()
         if blocked:
             return blocked
         try:
@@ -239,7 +264,7 @@ def create_app() -> FastAPI:
         move_book: str = Form(""),
         move_smtp: str = Form(""),
     ) -> JSONResponse:
-        blocked = _need_agreement()
+        blocked = _need_key()
         if blocked:
             return blocked
         with _LOCK:
@@ -381,7 +406,7 @@ def create_app() -> FastAPI:
         username: str = Form("admin"),
         password: str = Form(""),
     ) -> JSONResponse:
-        blocked = _need_agreement()
+        blocked = _need_key()
         if blocked:
             return blocked
         link = _current_link()
@@ -408,7 +433,7 @@ def create_app() -> FastAPI:
         password: str = Form(""),
         smtp_password: str = Form(""),
     ) -> JSONResponse:
-        blocked = _need_agreement()
+        blocked = _need_key()
         if blocked:
             return blocked
         link = _current_link()
@@ -480,9 +505,9 @@ def create_app() -> FastAPI:
                 smtp = office_smtp(_mail_db())
             except ScanRelayError as exc:
                 return _bad(str(exc))
-            from . import copiersmtp
+            from .smtpcheck import check
             try:
-                note = copiersmtp.check({**smtp, "reply": ""})
+                note = check({**smtp, "reply": ""})
             except ValueError as exc:
                 return _bad(str(exc))
             return JSONResponse({"ok": True, "message": note, **_view(profile)})
@@ -503,7 +528,7 @@ def create_app() -> FastAPI:
         username: str = Form("admin"),
         password: str = Form(""),
     ) -> JSONResponse:
-        blocked = _need_agreement()
+        blocked = _need_key()
         if blocked:
             return blocked
         link = _current_link()
@@ -676,7 +701,7 @@ def create_app() -> FastAPI:
         username: str = Form("admin"),
         password: str = Form(""),
     ) -> JSONResponse:
-        blocked = _need_agreement()
+        blocked = _need_key()
         if blocked:
             return blocked
         link = _current_link()
@@ -708,7 +733,7 @@ def create_app() -> FastAPI:
         password: str = Form(""),
         folder_password: str = Form(""),
     ) -> JSONResponse:
-        blocked = _need_agreement()
+        blocked = _need_key()
         if blocked:
             return blocked
         link = _current_link()
@@ -1004,10 +1029,26 @@ def _link_view() -> dict[str, Any]:
     return {"connected": bool(link), "link": link or {}}
 
 
+def _needs_key() -> bool:
+    if field.simulate() or not field.thin():
+        return False
+    from . import fieldlink
+    return not fieldlink.saved_key()
+
+
 def _need_agreement() -> JSONResponse | None:
-    if is_agreed():
-        return None
-    return JSONResponse({"ok": False, "message": "Read and accept the Field Tool agreement first."}, status_code=403)
+    if not is_agreed():
+        return JSONResponse({"ok": False, "message": "Read and accept the Field Tool agreement first."}, status_code=403)
+    return None
+
+
+def _need_key() -> JSONResponse | None:
+    blocked = _need_agreement()
+    if blocked:
+        return blocked
+    if _needs_key():
+        return JSONResponse({"ok": False, "message": "Enter the Field Tool key before you connect to a copier."}, status_code=403)
+    return None
 
 
 def _bad(message: str) -> JSONResponse:

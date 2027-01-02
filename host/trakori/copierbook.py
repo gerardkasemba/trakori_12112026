@@ -27,29 +27,9 @@ import urllib.request
 import xml.etree.ElementTree as ET
 from typing import Any, Callable
 
-_FAMILIES: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("toshiba", ("toshiba", "e-studio", "estudio")),
-    ("ricoh", ("ricoh", "savin", "lanier", "aficio", "gestetner", "nashuatec", "rex-rotary", "rex rotary", "infotec")),
-    ("canon", ("canon", "imagerunner", "imagepress")),
-    ("kyocera", ("kyocera", "ecosys", "taskalfa", "copystar", "utax", "triumph-adler", "triumph adler")),
-    ("xerox", ("xerox", "altalink", "versalink", "fujifilm", "fuji xerox", "fuji-xerox", "apeos")),
-    ("konica", ("konica", "minolta", "bizhub")),
-    ("hp", ("hp ", "hp,", "hewlett", "laserjet", "hp laser", "color laserjet")),
-    ("brother", ("brother",)),
-    ("sharp", ("sharp", "mx-")),
-)
-
-_LABELS = {
-    "toshiba": "Toshiba",
-    "ricoh": "Ricoh",
-    "canon": "Canon",
-    "kyocera": "Kyocera",
-    "xerox": "Xerox",
-    "konica": "Konica Minolta",
-    "hp": "HP",
-    "brother": "Brother",
-    "sharp": "Sharp",
-}
+from .brands import FAMILIES as _FAMILIES
+from .brands import LABELS as _LABELS
+from .brands import family, label
 
 _BOOKS = {
     "ricoh": (
@@ -102,24 +82,6 @@ _LOGIN = {
 
 _NAME_KEYS = ("display name", "displayname", "full name", "fullname", "name", "common name", "cn")
 _EMAIL_KEYS = ("email address", "e-mail address", "emailaddress", "mail address", "mailaddress", "email", "e-mail", "mail")
-
-
-def family(printer: dict[str, Any]) -> str:
-    text = f" {printer.get('brand') or ''} {printer.get('model') or ''} ".lower()
-    for name, tokens in _FAMILIES:
-        if any(token in text for token in tokens):
-            return name
-    return "other"
-
-
-def label(printer: dict[str, Any]) -> str:
-    kind = family(printer)
-    if kind in _LABELS:
-        return _LABELS[kind]
-    brand = str(printer.get("brand") or "").strip()
-    if brand and brand.lower() != "universal":
-        return brand
-    return "copier"
 
 
 def pull_people(printer: dict[str, Any], user: str, password: str) -> list[dict[str, str]]:
@@ -3936,7 +3898,8 @@ def _kyocera_add_fields(form: str, contact: dict[str, str], slot: str) -> dict[s
 def _rtl_opener(ip: str) -> Any:
     """Kyocera Command Center answers with a server error unless this cookie is already set."""
     jar = http.cookiejar.CookieJar()
-    opener = urllib.request.build_opener(
+    from .copierlink import build_opener
+    opener = build_opener(
         urllib.request.HTTPCookieProcessor(jar),
         urllib.request.HTTPSHandler(context=pinned_context(ip)),
     )
@@ -6027,7 +5990,8 @@ def _request(opener: Any, url: str, user: str, password: str, data: bytes | None
 
 
 def _opener() -> Any:
-    return urllib.request.build_opener(
+    from .copierlink import build_opener
+    return build_opener(
         urllib.request.HTTPCookieProcessor(),
         urllib.request.HTTPSHandler(context=pinned_context()),
     )

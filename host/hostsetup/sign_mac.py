@@ -311,7 +311,8 @@ def build_field(application: str, installer: str) -> None:
     env = os.environ.copy()
     env["TRAKORI_MAC_ARCH"] = "arm64"
     env["TRAKORI_MAC_ICON"] = str(icon)
-    run([sys.executable, "-m", "PyInstaller", "--noconfirm", "TraKoRiFieldMac.spec"], cwd=ROOT, env=env)
+    from hostsetup.nuitka_field_mac import build as build_field_mac
+    build_field_mac("arm64", icon)
     if not FIELD_APP.is_dir():
         raise SystemExit("The Field Tool Mac app was not built.")
     if not INTEL_FIELD_APP.is_dir():

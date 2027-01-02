@@ -40,7 +40,8 @@ Printing never depends on the connection.
    `supabase link` and `supabase db push`. Then run each later file in `supabase/migrations`,
    including `20261229000400_app_usage.sql` so the admin can see downloads and running apps,
    `20261229000500_field_feedback.sql` so technicians can leave Field Tool feedback,
-   and `20261231000100_coming_soon.sql` so the admin can show the Coming Soon homepage and see the emails people leave.
+   `20261231000100_coming_soon.sql` so the admin can show the Coming Soon homepage and see the emails people leave,
+   and `20270101000100_field_keys.sql` so a technician can get a Field Tool key.
 3. **Authentication › URL configuration**: Site URL = your Vercel address
    (for example `https://trakori.vercel.app`); add `https://YOUR-DOMAIN/auth/confirm` to the
    redirect URLs.
@@ -73,8 +74,24 @@ Printing never depends on the connection.
    | `NEXT_PUBLIC_DOWNLOAD_UNIX_URL` | Optional upstream file for `TraKoRi-Host.zip`. The zip contains the Mac and Linux installers. |
    | `NEXT_PUBLIC_DOWNLOAD_FIELD_WINDOWS_URL` | Optional upstream file for `TraKoRi-Field-Setup.exe`. This is the technician download, separate from the office installer. |
    | `NEXT_PUBLIC_DOWNLOAD_FIELD_UNIX_URL` | Optional upstream file for `TraKoRi-Field.zip`. |
+   | `TRAKORI_BRAND_URL` | The public brand service address, for example `https://trakori-brand.onrender.com` |
+   | `TRAKORI_BRAND_TOKEN` | The same private token as the brand service. Server only |
 
 3. Deploy.
+
+### 2a. Brand service
+
+The Field Tool relays copier pages to TraKoRi. The brand parsers stay on this service.
+
+1. Create a Python web service. Set **Root Directory** to `host`.
+2. Build command: `pip install -r requirements.txt`
+3. Start command: `python -m trakori.brandsvc`
+4. Use one instance. Jobs stay in that process.
+5. Add:
+   - `TRAKORI_BRAND_TOKEN`: a long private token
+   - `PYTHON_VERSION`: `3.14.2`
+6. The service reads the host `PORT` and listens on `0.0.0.0`. A health check can use `/health`.
+7. Put the service address in Vercel as `TRAKORI_BRAND_URL`, and put the same token in `TRAKORI_BRAND_TOKEN`.
 
 ### 3. Installers
 

@@ -124,49 +124,8 @@ def describe(view: dict[str, Any], *, pulled: bool) -> str:
 
 def check(view: dict[str, Any]) -> str:
     """Connect with the SMTP settings on the page. This does not change the copier."""
-    host = str(view.get("host") or "").strip()
-    if not host:
-        raise ValueError("Type the SMTP server first.")
-    port_text = str(view.get("port") or "").strip() or "587"
-    if not port_text.isdigit() or not 1 <= int(port_text) <= 65535:
-        raise ValueError("Use a port from 1 to 65535.")
-    port = int(port_text)
-    user = str(view.get("user") or "").strip()
-    password = str(view.get("password") or "")
-    auth = str(view.get("auth") or "").strip().lower()
-    reply = str(view.get("reply") or "").strip()
-    sign_in = bool(user) and auth not in {"none", "no authentication", "disabled", "off"}
-    if sign_in and not password:
-        raise ValueError("Type the SMTP password, or pull it from the copier first.")
-    mode = _tls_mode(str(view.get("security") or ""), port)
-    try:
-        if mode == "ssl":
-            client = smtplib.SMTP_SSL(host, port, timeout=20, context=ssl.create_default_context())
-        else:
-            client = smtplib.SMTP(host, port, timeout=20)
-        with client:
-            client.ehlo()
-            if mode == "starttls":
-                client.starttls(context=ssl.create_default_context())
-                client.ehlo()
-            if sign_in:
-                client.login(user, password)
-            if "@" in reply:
-                sender = reply if "@" in reply else user
-                message = EmailMessage()
-                message["To"] = reply
-                message["From"] = sender
-                message["Subject"] = "TraKoRi SMTP check"
-                message.set_content("TraKoRi connected to this SMTP server and sent this check.")
-                client.send_message(message, from_addr=sender)
-                return f"The SMTP server {host} accepted a test message to {reply}."
-            if sign_in:
-                return f"The SMTP server {host} accepted the sign-in for {user}."
-            return f"The SMTP server {host} answered on port {port}."
-    except ValueError:
-        raise
-    except (OSError, smtplib.SMTPException) as exc:
-        raise ValueError(_smtp_failure(exc, password)) from exc
+    from .smtpcheck import check as smtp_check
+    return smtp_check(view)
 
 
 def _tls_mode(security: str, port: int) -> str:

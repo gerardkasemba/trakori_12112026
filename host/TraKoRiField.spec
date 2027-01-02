@@ -3,6 +3,7 @@ from PyInstaller.utils.hooks import collect_submodules
 
 hiddenimports = ['zeroconf', 'uvicorn.logging', 'uvicorn.loops', 'uvicorn.loops.auto', 'uvicorn.protocols.http.auto', 'uvicorn.protocols.websockets.auto', 'uvicorn.lifespan.on', 'multipart', 'jinja2']
 hiddenimports += collect_submodules('trakori')
+excludes = ['trakori.copierbook', 'trakori.copiersmtp', 'trakori.copiersync', 'trakori.brandsvc', 'trakori.fieldjobs']
 
 
 a = Analysis(
@@ -14,7 +15,7 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=[],
+    excludes=excludes,
     noarchive=False,
     optimize=0,
 )
