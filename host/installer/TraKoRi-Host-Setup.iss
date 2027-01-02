@@ -1,6 +1,6 @@
 ; TraKoRi designated-host installer.
 ; Build with installer\build.ps1. The download a company runs is TraKoRi-Host-Setup.exe.
-; Authenticode signing is a separate step after this exe is built.
+; installer\build.ps1 signs the program and this installer with Azure Artifact Signing.
 
 #define AppName "TraKoRi"
 #define AppVersion "1.0.0"
