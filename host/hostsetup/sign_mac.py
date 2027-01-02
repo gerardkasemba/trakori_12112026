@@ -127,6 +127,52 @@ def sign_tree(folder: Path, identity: str) -> None:
         sign_macho(path, identity, entitlements=path.suffix.lower() not in {".so", ".dylib"})
 
 
+def _tree_has_macho(folder: Path) -> bool:
+    for path in folder.rglob("*"):
+        if path.is_symlink() or not path.is_file():
+            continue
+        if macho(path):
+            return True
+    return False
+
+
+def _move_macos_data(source: Path, macos: Path, resources: Path) -> None:
+    relative = source.relative_to(macos)
+    destination = resources / relative
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    if destination.exists() or destination.is_symlink():
+        raise SystemExit(f"The Field Tool Mac resources already contain {relative.as_posix()}.")
+    shutil.move(str(source), str(destination))
+    source.symlink_to(os.path.relpath(destination, start=source.parent))
+
+
+def _relocate_macos_folder(folder: Path, macos: Path, resources: Path, keep: set[str] | None = None) -> None:
+    keep = keep or set()
+    for child in sorted(folder.iterdir(), key=lambda path: path.name):
+        if child.name in keep or child.is_symlink():
+            continue
+        if child.is_file():
+            if not macho(child):
+                _move_macos_data(child, macos, resources)
+            continue
+        if child.is_dir():
+            if _tree_has_macho(child):
+                _relocate_macos_folder(child, macos, resources)
+            else:
+                _move_macos_data(child, macos, resources)
+
+
+def relocate_field_data(app: Path) -> None:
+    """Contents/MacOS may only hold code. Move Field data files into Resources."""
+    macos = app / "Contents" / "MacOS"
+    resources = app / "Contents" / "Resources"
+    if not macos.is_dir():
+        raise SystemExit("The Field Tool Mac app is missing its program folder.")
+    resources.mkdir(parents=True, exist_ok=True)
+    _relocate_macos_folder(macos, macos, resources, keep={"TraKoRiField"})
+    print("Moved Field Tool data files into Contents/Resources.", flush=True)
+
+
 def macho_arches(path: Path) -> str:
     try:
         return run(["lipo", "-archs", str(path)], capture_output=True).stdout.strip()
@@ -372,6 +418,7 @@ def build_field(application: str, installer: str) -> None:
     arches = macho_arches(FIELD_APP / "Contents" / "MacOS" / "TraKoRiField")
     if "arm64" not in arches or "x86_64" not in arches:
         raise SystemExit("The Field Tool Mac app is not universal.")
+    relocate_field_data(FIELD_APP)
     sign_tree(FIELD_APP, application)
     strip_signature(FIELD_APP)
     run([

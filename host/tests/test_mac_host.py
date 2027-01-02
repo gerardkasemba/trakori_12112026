@@ -95,12 +95,53 @@ class MacLaunchTests(unittest.TestCase):
         packed = signed.read_text(encoding="utf-8")
         self.assertIn("BundleIsRelocatable", packed)
         self.assertIn("--component-plist", packed)
+        self.assertIn("relocate_field_data", packed)
+        self.assertIn("Contents/Resources", packed)
         self.assertIn("/usr/bin/open", script)
         self.assertIn("com.trakori.host.window", script)
         source = Path(__file__).resolve().parents[1] / "installer" / "mac_launch.c"
         text = source.read_text(encoding="utf-8")
         self.assertIn("TRAKORI_FROM_APP", text)
         self.assertIn("--window", text)
+
+    def test_field_mac_data_moves_out_of_the_program_folder(self):
+        from hostsetup import sign_mac
+
+        root = Path(tempfile.mkdtemp(prefix="trakori-field-mac-"))
+        app = root / "TraKoRi Field.app"
+        macos = app / "Contents" / "MacOS"
+        static = macos / "trakori" / "static"
+        static.mkdir(parents=True)
+        (app / "Contents" / "Resources").mkdir(parents=True)
+        (macos / "TraKoRiField").write_bytes(b"binary")
+        (macos / "mod.so").write_bytes(b"lib")
+        mixed = macos / "cryptography"
+        mixed.mkdir()
+        (mixed / "mod.so").write_bytes(b"crypto")
+        (mixed / "hazmat.txt").write_text("data", encoding="utf-8")
+        (static / "trakori-app-icon.svg").write_text("<svg></svg>", encoding="utf-8")
+        (macos / "trakori" / "field_eula.txt").write_text("agreement", encoding="utf-8")
+
+        def fake_macho(path: Path) -> bool:
+            return path.is_file() and not path.is_symlink() and path.name in {"TraKoRiField", "mod.so"}
+
+        def fake_symlink(self: Path, target: str, target_is_directory: bool = False) -> None:
+            self.write_text(str(target), encoding="utf-8")
+
+        with patch("hostsetup.sign_mac.macho", side_effect=fake_macho), patch.object(Path, "symlink_to", fake_symlink):
+            sign_mac.relocate_field_data(app)
+
+        moved = app / "Contents" / "Resources" / "trakori" / "static" / "trakori-app-icon.svg"
+        link = macos / "trakori"
+        self.assertTrue((macos / "TraKoRiField").is_file())
+        self.assertTrue((macos / "mod.so").is_file())
+        self.assertTrue((macos / "cryptography" / "mod.so").is_file())
+        self.assertTrue((app / "Contents" / "Resources" / "cryptography" / "hazmat.txt").is_file())
+        self.assertTrue(moved.is_file())
+        self.assertEqual(moved.read_text(encoding="utf-8"), "<svg></svg>")
+        self.assertTrue(link.is_file())
+        self.assertIn("trakori", link.read_text(encoding="utf-8"))
+        self.assertEqual((app / "Contents" / "Resources" / "trakori" / "field_eula.txt").read_text(encoding="utf-8"), "agreement")
 
 
 if __name__ == "__main__":
