@@ -61,13 +61,20 @@ def normalize_key(value: str) -> str:
     return f"TF-{raw[:4]}-{raw[4:8]}-{raw[8:12]}-{raw[12:]}"
 
 
-def request_key(email: str) -> str:
-    answer = _post("/api/field/key", {"email": email}, key="")
+def request_code(email: str) -> str:
+    """Ask TraKoRi to email a sign-in code."""
+    answer = _post("/api/field/signin", {"email": str(email or "").strip()}, key="")
+    return str(answer.get("message") or "Check your email for a 6-digit code.")
+
+
+def sign_in(email: str, code: str) -> None:
+    """Trade the emailed code for this laptop's own key."""
+    answer = _post("/api/field/signin/code", {"email": str(email or "").strip(), "code": str(code or "").strip()}, key="")
     key = normalize_key(str(answer.get("key") or ""))
     if not key:
-        raise FieldError(str(answer.get("message") or "TraKoRi did not issue a Field Tool key."))
+        raise FieldError(str(answer.get("message") or "TraKoRi did not finish signing in."))
     save_key(key)
-    return key
+    _remember(answer.get("license"))
 
 
 def check_key(key: str) -> None:
@@ -78,12 +85,68 @@ def check_key(key: str) -> None:
     if answer.get("status") != "ok":
         raise FieldError(str(answer.get("message") or "That Field Tool key was not accepted."))
     save_key(text)
+    _remember({"state": "ok", "email": answer.get("email")})
+
+
+def _license_path() -> Path | None:
+    path = key_path()
+    return None if path is None else path.with_name("field-license.json")
+
+
+def _remember(found: Any) -> None:
+    """Keep the last license answer, so the warning also shows without internet."""
+    path = _license_path()
+    if path is None or not isinstance(found, dict):
+        return
+    view = {name: str(found.get(name) or "")[:300] for name in ("state", "email", "revoked_at", "reason")}
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(view), encoding="utf-8")
+    except OSError:
+        return
+
+
+def license_view() -> dict[str, str]:
+    """The last known license: ok, revoked, or refused. Empty before the first answer."""
+    path = _license_path()
+    if path is None or not saved_key():
+        return {}
+    try:
+        found = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return found if isinstance(found, dict) else {}
+
+
+def refresh_license() -> dict[str, str]:
+    """Ask TraKoRi about the saved key. Without internet, keep the last answer."""
+    key = saved_key()
+    if not key:
+        return {}
+    try:
+        answer = _post("/api/field/brand/check", {}, key=key, timeout=10)
+        if answer.get("status") == "ok":
+            _remember({"state": "ok", "email": answer.get("email")})
+    except FieldError:
+        pass
+    return license_view()
+
+
+def _note_refusal(data: dict[str, Any], key: str) -> None:
+    """A revoked or unknown answer about the saved key turns on the dashboard warning."""
+    if not key or key != saved_key():
+        return
+    if data.get("status") == "revoked":
+        found = data.get("license")
+        _remember({**(found if isinstance(found, dict) else {}), "state": "revoked"})
+    elif data.get("status") == "refused":
+        _remember({"state": "refused", "email": license_view().get("email")})
 
 
 def run(kind: str, payload: dict[str, Any], ip: str) -> dict[str, Any]:
     key = saved_key()
     if not key:
-        raise FieldError("Enter the Field Tool key before you connect to a copier.")
+        raise FieldError("Sign in before you connect to a copier.")
     started = _post("/api/field/brand/start", {"kind": kind, **payload}, key=key)
     job = str(started.get("job") or "")
     if not job:
@@ -130,17 +193,18 @@ def _lan(ip: str, step: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _post(path: str, payload: dict[str, Any], *, key: str) -> dict[str, Any]:
+def _post(path: str, payload: dict[str, Any], *, key: str, timeout: float = _TIMEOUT) -> dict[str, Any]:
     raw = json.dumps(payload).encode("utf-8")
     headers = {"Content-Type": "application/json", "Accept": "application/json"}
     if key:
         headers["Authorization"] = f"Bearer {key}"
     request = urllib.request.Request(cloud_url() + path, data=raw, headers=headers, method="POST")
     try:
-        with urllib.request.urlopen(request, timeout=_TIMEOUT, context=ssl.create_default_context()) as answer:
+        with urllib.request.urlopen(request, timeout=timeout, context=ssl.create_default_context()) as answer:
             data = json.loads(answer.read().decode("utf-8") or "{}")
     except urllib.error.HTTPError as exc:
         data = _error_body(exc)
+        _note_refusal(data, key)
         raise FieldError(str(data.get("message") or "TraKoRi did not accept that Field Tool request.")) from exc
     except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
         raise FieldError("The Field Tool needs internet to read or write a copier.") from exc

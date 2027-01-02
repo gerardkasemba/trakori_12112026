@@ -578,6 +578,69 @@ test("Field Tool feedback keeps a short name, a real email, and a real note", ()
   assert.equal(cleanFeedbackPlatform("unix"), "");
 });
 
+test("Field Tool sign-in cleans the email and code, and a revoked license carries its reason", async () => {
+  const field = await import("../src/lib/field-keys.ts");
+  assert.equal(field.cleanFieldEmail("  Pat@Example.com "), "pat@example.com");
+  assert.equal(field.cleanFieldEmail(""), "");
+  assert.equal(field.cleanFieldEmail("not-an-email"), "");
+  assert.equal(field.cleanFieldCode("123 456"), "123456");
+  assert.equal(field.cleanFieldCode("12345"), "");
+  assert.equal(field.cleanRevokeReason("  Laptop \n lost "), "Laptop lost");
+  assert.notEqual(field.hashFieldCode("a@example.com", "123456"), field.hashFieldCode("b@example.com", "123456"));
+  const working = field.licenseOf({ email: "pat@example.com", revoked_at: null, revoked_reason: "" });
+  assert.deepEqual(field.licenseBody(working), { state: "ok", email: "pat@example.com" });
+  const stopped = field.licenseOf({ email: "pat@example.com", revoked_at: "2027-01-02T15:00:00Z", revoked_reason: "Key was shared" });
+  assert.deepEqual(field.licenseBody(stopped), {
+    state: "revoked", email: "pat@example.com", revoked_at: "2027-01-02T15:00:00Z", reason: "Key was shared",
+  });
+});
+
+test("a first sign-in creates one license, and a revoked email stays revoked until the admin gives a new key", async () => {
+  const field = await import("../src/lib/field-keys.ts");
+  const realFetch = globalThis.fetch;
+  const saved = { url: process.env.NEXT_PUBLIC_SUPABASE_URL, key: process.env.SUPABASE_SERVICE_ROLE_KEY };
+  process.env.NEXT_PUBLIC_SUPABASE_URL = "http://supabase.test";
+  process.env.SUPABASE_SERVICE_ROLE_KEY = "test";
+  const keys: Record<string, unknown>[] = [];
+  const laptops: Record<string, unknown>[] = [];
+  const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(String(input));
+    const body = init?.body ? JSON.parse(String(init.body)) : null;
+    if (url.pathname.endsWith("/rpc/field_code_finish")) return json(true);
+    if (url.pathname.endsWith("/field_laptops")) { laptops.push(body); return json(null, 201); }
+    if (init?.method === "POST") {
+      keys.unshift({ id: `k${keys.length + 1}`, revoked_at: null, revoked_reason: "", ...body });
+      return json(null, 201);
+    }
+    const email = (url.searchParams.get("email") ?? "").replace("eq.", "");
+    return json(keys.filter((row) => row.email === email));
+  }) as typeof fetch;
+  try {
+    const first = await field.finishFieldSignIn("pat@example.com", "123456");
+    assert.ok(typeof first === "object" && first.license.state === "ok");
+    assert.equal(keys.length, 1);
+    assert.equal(keys[0]?.source, "email");
+    await field.finishFieldSignIn("pat@example.com", "123456");
+    assert.equal(keys.length, 1);
+    assert.deepEqual(laptops.map((row) => row.key_id), ["k1", "k1"]);
+
+    Object.assign(keys[0] ?? {}, { revoked_at: "2027-01-02T15:00:00Z", revoked_reason: "Key was shared" });
+    const stopped = await field.finishFieldSignIn("pat@example.com", "123456");
+    assert.ok(typeof stopped === "object" && stopped.license.state === "revoked");
+    assert.equal(keys.length, 1);
+
+    const issued = await field.issueFieldKey("pat@example.com", "admin@example.com");
+    assert.ok(typeof issued === "object" && field.normalizeFieldKey(issued.key) === issued.key);
+    const back = await field.finishFieldSignIn("pat@example.com", "123456");
+    assert.ok(typeof back === "object" && back.license.state === "ok");
+  } finally {
+    globalThis.fetch = realFetch;
+    if (saved.url === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_URL; else process.env.NEXT_PUBLIC_SUPABASE_URL = saved.url;
+    if (saved.key === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY; else process.env.SUPABASE_SERVICE_ROLE_KEY = saved.key;
+  }
+});
+
 test("Coming Soon emails keep a real address", () => {
   assert.equal(cleanComingSoonEmail("  Pat@Example.com  "), "pat@example.com");
   assert.equal(cleanComingSoonEmail("not-an-email"), null);

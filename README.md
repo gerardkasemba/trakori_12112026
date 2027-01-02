@@ -41,7 +41,8 @@ Printing never depends on the connection.
    including `20261229000400_app_usage.sql` so the admin can see downloads and running apps,
    `20261229000500_field_feedback.sql` so technicians can leave Field Tool feedback,
    `20261231000100_coming_soon.sql` so the admin can show the Coming Soon homepage and see the emails people leave,
-   and `20270101000100_field_keys.sql` so a technician can get a Field Tool key.
+   and `20270102000100_field_licenses.sql` so technicians can sign in to the Field Tool with their email and the admin can revoke a license or generate a new key.
+   That file also covers `20270101000100_field_keys.sql`.
 3. **Authentication › URL configuration**: Site URL = your Vercel address
    (for example `https://trakori.vercel.app`); add `https://YOUR-DOMAIN/auth/confirm` to the
    redirect URLs.

@@ -120,6 +120,7 @@ def create_app() -> FastAPI:
         view = _view(profile)
         view["agreed"] = is_agreed()
         view["needs_key"] = _needs_key()
+        view["license"] = _license()
         view["saved"] = field.saved_profiles()
         view["certificates"] = field.certificates()
         view["notices"] = field_notices()
@@ -140,19 +141,41 @@ def create_app() -> FastAPI:
             fieldlink.check_key(key)
         except field.FieldError as exc:
             return _bad(str(exc))
-        return JSONResponse({"ok": True, "needs_key": False})
+        return JSONResponse({"ok": True, "needs_key": False, "license": _license()})
 
-    @app.post("/api/key/request")
-    def request_key(email: str = Form("")) -> JSONResponse:
+    @app.post("/api/signin")
+    def signin(email: str = Form("")) -> JSONResponse:
         blocked = _need_agreement()
         if blocked:
             return blocked
         from . import fieldlink
         try:
-            key = fieldlink.request_key(email)
+            message = fieldlink.request_code(email)
         except field.FieldError as exc:
             return _bad(str(exc))
-        return JSONResponse({"ok": True, "needs_key": False, "key": key})
+        return JSONResponse({"ok": True, "message": message})
+
+    @app.post("/api/signin/code")
+    def signin_code(email: str = Form(""), code: str = Form("")) -> JSONResponse:
+        blocked = _need_agreement()
+        if blocked:
+            return blocked
+        from . import fieldlink
+        try:
+            fieldlink.sign_in(email, code)
+        except field.FieldError as exc:
+            return _bad(str(exc))
+        return JSONResponse({"ok": True, "needs_key": False, "license": _license()})
+
+    @app.get("/api/license")
+    def license_state(refresh: str = "") -> JSONResponse:
+        blocked = _need_agreement()
+        if blocked:
+            return blocked
+        if refresh == "1" and not field.simulate() and field.thin():
+            from . import fieldlink
+            return JSONResponse({"ok": True, "license": fieldlink.refresh_license()})
+        return JSONResponse({"ok": True, "license": _license()})
 
     @app.post("/api/feedback")
     def feedback(
@@ -171,7 +194,7 @@ def create_app() -> FastAPI:
 
     @app.post("/api/find")
     def find() -> JSONResponse:
-        blocked = _need_agreement()
+        blocked = _need_key()
         if blocked:
             return blocked
         try:
@@ -490,7 +513,7 @@ def create_app() -> FastAPI:
 
     @app.post("/api/closed/check")
     def check_closed() -> JSONResponse:
-        blocked = _need_agreement()
+        blocked = _need_key()
         if blocked:
             return blocked
         _prepare_closed()
@@ -551,7 +574,7 @@ def create_app() -> FastAPI:
 
     @app.post("/api/closed/test")
     def test_closed(test_email: str = Form("")) -> JSONResponse:
-        blocked = _need_agreement()
+        blocked = _need_key()
         if blocked:
             return blocked
         from .scanrelay import ScanRelayError, send_test_scan
@@ -681,7 +704,7 @@ def create_app() -> FastAPI:
 
     @app.post("/api/smtp/test")
     def test_smtp(password: str = Form("")) -> JSONResponse:
-        blocked = _need_agreement()
+        blocked = _need_key()
         if blocked:
             return blocked
         with _LOCK:
@@ -1036,6 +1059,14 @@ def _needs_key() -> bool:
     return not fieldlink.saved_key()
 
 
+def _license() -> dict[str, str]:
+    """The last known license for this laptop. Revoked and refused show the dashboard warning."""
+    if field.simulate() or not field.thin():
+        return {}
+    from . import fieldlink
+    return fieldlink.license_view()
+
+
 def _need_agreement() -> JSONResponse | None:
     if not is_agreed():
         return JSONResponse({"ok": False, "message": "Read and accept the Field Tool agreement first."}, status_code=403)
@@ -1047,7 +1078,12 @@ def _need_key() -> JSONResponse | None:
     if blocked:
         return blocked
     if _needs_key():
-        return JSONResponse({"ok": False, "message": "Enter the Field Tool key before you connect to a copier."}, status_code=403)
+        return JSONResponse({"ok": False, "message": "Sign in before you connect to a copier."}, status_code=403)
+    if _license().get("state") in {"revoked", "refused"}:
+        return JSONResponse({
+            "ok": False,
+            "message": "This laptop's license is not active. Enter a new key at the top of the page to do this.",
+        }, status_code=403)
     return None
 
 

@@ -80,6 +80,15 @@
   .notice h2 { margin: 0 0 0.35rem; font-size: 1rem; }
   .notice p { margin: 0; color: var(--ink); line-height: 1.5; white-space: pre-wrap; }
   .notice + .notice { margin-top: 0.75rem; }
+  .license-warning { border: 1px solid #dcc08a; background: var(--warn-bg); border-radius: 1rem; padding: 1.15rem 1.3rem; margin: 0 0 1.5rem; }
+  .license-warning h2 { margin: 0 0 0.35rem; font-size: 1.1rem; color: var(--warn); }
+  .license-warning p { margin: 0; line-height: 1.5; }
+  .license-warning h3 { margin: 0 0 0.25rem; font-size: 0.85rem; }
+  .license-warning ul { margin: 0; padding-left: 1.1rem; font-size: 0.875rem; line-height: 1.55; }
+  .license-lists { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin: 0.95rem 0; }
+  .license-key { display: flex; gap: 0.6rem; flex-wrap: wrap; }
+  .license-key .fld { flex: 1; min-width: 14rem; }
+  @media (max-width: 860px) { .license-lists { grid-template-columns: 1fr; } }
   .feedback-call { background: var(--accent-soft); border-color: #cfd8c0; }
   .feedback-call h2 { font-size: 1.2rem; }
   textarea.fld { min-height: 9rem; resize: vertical; }
@@ -186,19 +195,29 @@
     <div class="gate-art"><img src="/static/field-hero.jpg" alt=""/></div>
     <div class="gate-body">
       <img class="logo" src="/static/trakori-logo.svg" alt="TraKoRi"/>
-      <p class="eyebrow" style="margin-top:1rem">Field Tool key</p>
-      <h1>Connect this laptop</h1>
-      <p class="lead">The Field Tool needs internet and a free key. Brand reading and writing stay on TraKoRi. This laptop only talks to the copier on this network.</p>
-      <label class="check" style="display:block;margin-top:1rem">Field Tool key
-        <input id="fieldKey" type="text" autocomplete="off" spellcheck="false" placeholder="TF-XXXX-XXXX-XXXX-XXXX" style="display:block;width:100%;margin-top:0.4rem"/>
-      </label>
-      <button class="btn btn-accent" id="keyBtn" type="button" style="margin-top:1rem">Use this key</button>
-      <label class="check" style="display:block;margin-top:1.2rem">Or get a free key
-        <input id="fieldEmail" type="email" autocomplete="email" placeholder="Email, or leave blank" style="display:block;width:100%;margin-top:0.4rem"/>
-      </label>
-      <button class="btn" id="keyRequestBtn" type="button" style="margin-top:0.8rem">Get a free key</button>
-      <div id="keyError" class="error hide"></div>
-      <p class="small muted" id="keyIssued" style="margin-top:0.8rem"></p>
+      <p class="eyebrow" style="margin-top:1rem">Sign in</p>
+      <div id="signEmailStep">
+        <h1>Enter your email</h1>
+        <p class="lead">This gives you access to the Field Tool. We send a 6-digit code to confirm it, once for each laptop.</p>
+        <form id="signEmailForm" style="margin-top:1rem">
+          <label class="flbl" for="signEmail">Email</label>
+          <input id="signEmail" class="fld" type="email" autocomplete="email" required/>
+          <button class="btn btn-accent" id="signEmailBtn" type="submit" style="margin-top:1rem">Continue</button>
+        </form>
+      </div>
+      <div id="signCodeStep" class="hide">
+        <h1>Enter the code</h1>
+        <p class="lead" id="signSent"></p>
+        <form id="signCodeForm" style="margin-top:1rem">
+          <label class="flbl" for="signCode">6-digit code</label>
+          <input id="signCode" class="fld" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required/>
+          <div class="actions" style="margin-top:1rem">
+            <button class="btn btn-accent" id="signCodeBtn" type="submit">Open the dashboard</button>
+            <button class="btn btn-quiet" id="signBack" type="button">Use another email</button>
+          </div>
+        </form>
+      </div>
+      <div id="keyError" class="error hide" role="alert"></div>
     </div>
   </div>
 </div>
@@ -217,7 +236,7 @@
       <button type="button" data-page="find"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg#search"/></svg>Find copiers</button>
       <button type="button" data-page="feedback"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg#chat"/></svg>Feedback</button>
     </nav>
-    <div class="side-foot">Local on this laptop</div>
+    <div class="side-foot">Local on this laptop<span id="signedAs" class="hide" style="display:block;margin-top:0.25rem;overflow-wrap:anywhere"></span></div>
   </aside>
   <div class="scrim" id="scrim"></div>
   <div class="workspace">
@@ -238,13 +257,43 @@
     </header>
 
     <main class="wrap">
+      <section id="licenseWarning" class="license-warning hide" role="alert">
+        <h2 id="licenseTitle"></h2>
+        <p id="licenseWhat"></p>
+        <div class="license-lists">
+          <div>
+            <h3>What has stopped</h3>
+            <ul>
+              <li>Finding and connecting to copiers</li>
+              <li>Reading an address book from a copier, or sending one to it</li>
+              <li>Reading, sending, or testing scan-to-email settings</li>
+            </ul>
+          </div>
+          <div>
+            <h3>What still works</h3>
+            <ul>
+              <li>Viewing and editing what is saved on this laptop</li>
+              <li>Opening and saving profile files</li>
+              <li>Exporting the address book</li>
+            </ul>
+          </div>
+        </div>
+        <form id="licenseForm">
+          <label class="flbl" for="licenseKey">Have a new key from your TraKoRi admin? Enter it to turn everything back on.</label>
+          <div class="license-key">
+            <input id="licenseKey" class="fld" type="text" autocomplete="off" spellcheck="false" placeholder="TF-XXXX-XXXX-XXXX-XXXX" required/>
+            <button class="btn btn-accent" id="licenseBtn" type="submit">Use this key</button>
+          </div>
+        </form>
+        <div id="licenseError" class="error hide"></div>
+      </section>
       <section id="page-home">
         <div id="fieldNotices" class="hide"></div>
         <div class="hero">
           <div class="hero-copy">
             <p class="eyebrow">Free standalone tool</p>
             <h1>Move a copier's address book &amp; scan-to-email</h1>
-            <p class="lead">Build or edit the address book and scan-to-email on this laptop. Find a copier when you need to pull or send. Pulling and sending need internet and a Field Tool key.</p>
+            <p class="lead">Build or edit the address book and scan-to-email on this laptop. Find a copier when you need to pull or send. Pulling and sending need internet and an active license.</p>
             <p class="trust">The saved profile stays on this laptop. A pull or push sends the copier pages, and the passwords needed for that job, to TraKoRi for that job only.</p>
           </div>
         </div>
@@ -666,8 +715,36 @@
   async function post(url, body) {
     const response = await fetch(url, { method: "POST", body });
     const data = await response.json();
-    if (!response.ok || data.ok === false) throw new Error(data.message || "That did not finish.");
+    if (!response.ok || data.ok === false) {
+      // A copier job may be the first to learn that the license was revoked.
+      loadLicense(false);
+      throw new Error(data.message || "That did not finish.");
+    }
     return data;
+  }
+  function renderLicense(license) {
+    const info = license || {};
+    const stopped = info.state === "revoked" || info.state === "refused";
+    $("licenseWarning").classList.toggle("hide", !stopped);
+    $("signedAs").textContent = info.email ? `Signed in as ${info.email}` : "";
+    $("signedAs").classList.toggle("hide", !info.email);
+    if (!stopped) return;
+    if (info.state === "refused") {
+      $("licenseTitle").textContent = "This laptop's license is no longer recognized";
+      $("licenseWhat").textContent = "TraKoRi does not recognize the license saved on this laptop. Ask your TraKoRi admin for a new key.";
+      return;
+    }
+    const date = new Date(info.revoked_at || "");
+    const day = Number.isNaN(date.getTime()) ? "" : ` on ${date.toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" })}`;
+    const reason = info.reason ? ` Reason: ${info.reason}${/[.!?]$/.test(info.reason) ? "" : "."}` : "";
+    $("licenseTitle").textContent = "Your Field Tool license was revoked";
+    $("licenseWhat").textContent = `Your TraKoRi admin revoked it${day}.${reason}`;
+  }
+  async function loadLicense(refresh) {
+    try {
+      const response = await fetch("/api/license" + (refresh ? "?refresh=1" : ""));
+      if (response.ok) renderLicense((await response.json()).license);
+    } catch (err) { /* The last answer stays on the page. */ }
   }
   function initials(name) {
     return String(name || "?").split(" ").filter(Boolean).map((word) => word[0]).slice(0, 2).join("").toUpperCase();
@@ -953,8 +1030,13 @@
   }
   async function afterAgree() {
     const state = await fetch("/api/state").then((response) => response.json());
-    if (state.needs_key) openKey();
-    else openApp();
+    if (state.needs_key) {
+      openKey();
+      return;
+    }
+    renderLicense(state.license);
+    openApp();
+    loadLicense(true);
   }
   $("agreeCheck").addEventListener("change", () => { $("agreeBtn").disabled = !$("agreeCheck").checked; });
   $("agreeBtn").addEventListener("click", async () => {
@@ -966,29 +1048,59 @@
       showError("agreeError", err.message);
     }
   });
-  $("keyBtn").addEventListener("click", async () => {
+  function showSignStep(name) {
     showError("keyError", "");
-    const body = new FormData();
-    body.set("key", $("fieldKey").value);
+    $("signEmailStep").classList.toggle("hide", name !== "email");
+    $("signCodeStep").classList.toggle("hide", name !== "code");
+    $(name === "code" ? "signCode" : "signEmail").focus();
+  }
+  async function submitting(buttonId, errorId, work) {
+    showError(errorId, "");
+    $(buttonId).disabled = true;
     try {
-      await post("/api/key", body);
-      openApp();
+      await work();
     } catch (err) {
-      showError("keyError", err.message);
+      showError(errorId, err.message);
+    } finally {
+      $(buttonId).disabled = false;
     }
+  }
+  $("signBack").addEventListener("click", () => showSignStep("email"));
+  $("signEmailForm").addEventListener("submit", (event) => {
+    event.preventDefault();
+    submitting("signEmailBtn", "keyError", async () => {
+      const body = new FormData();
+      body.set("email", $("signEmail").value);
+      const answer = await post("/api/signin", body);
+      $("signSent").textContent = answer.message;
+      $("signCode").value = "";
+      showSignStep("code");
+    });
   });
-  $("keyRequestBtn").addEventListener("click", async () => {
-    showError("keyError", "");
-    const body = new FormData();
-    body.set("email", $("fieldEmail").value);
-    try {
-      const answer = await post("/api/key/request", body);
-      $("keyIssued").textContent = answer.key ? ("Your Field Tool key is " + answer.key + ". Keep it. It will not be shown again.") : "";
+  $("signCodeForm").addEventListener("submit", (event) => {
+    event.preventDefault();
+    submitting("signCodeBtn", "keyError", async () => {
+      const body = new FormData();
+      body.set("email", $("signEmail").value);
+      body.set("code", $("signCode").value);
+      const answer = await post("/api/signin/code", body);
+      renderLicense(answer.license);
       openApp();
-    } catch (err) {
-      showError("keyError", err.message);
-    }
+    });
   });
+  $("licenseForm").addEventListener("submit", (event) => {
+    event.preventDefault();
+    submitting("licenseBtn", "licenseError", async () => {
+      const body = new FormData();
+      body.set("key", $("licenseKey").value);
+      const answer = await post("/api/key", body);
+      $("licenseKey").value = "";
+      renderLicense(answer.license);
+      toast("Your new key is working. Everything is back on.");
+    });
+  });
+  // Look again while the tool stays open, so a revoked license is noticed the same day.
+  setInterval(() => { if (!$("app").classList.contains("hide")) loadLicense(true); }, 5 * 60 * 1000);
   if (agreedAtLoad) afterAgree();
   $("navToggle").addEventListener("click", () => {
     const open = $("shell").classList.toggle("nav-open");
