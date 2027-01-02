@@ -140,10 +140,27 @@ def _move_macos_data(source: Path, macos: Path, resources: Path) -> None:
     relative = source.relative_to(macos)
     destination = resources / relative
     destination.parent.mkdir(parents=True, exist_ok=True)
-    if destination.exists() or destination.is_symlink():
-        raise SystemExit(f"The Field Tool Mac resources already contain {relative.as_posix()}.")
-    shutil.move(str(source), str(destination))
+    _merge_data(source, destination, relative)
     source.symlink_to(os.path.relpath(destination, start=source.parent))
+
+
+def _merge_data(source: Path, destination: Path, relative: Path) -> None:
+    """Nuitka already keeps some folders, such as tcl-files/cookiejar0.2, in Resources."""
+    if not destination.exists() and not destination.is_symlink():
+        shutil.move(str(source), str(destination))
+        return
+    if source.is_symlink() and source.resolve() == destination.resolve():
+        source.unlink()
+        return
+    if source.is_dir() and destination.is_dir() and not source.is_symlink() and not destination.is_symlink():
+        for child in sorted(source.iterdir(), key=lambda path: path.name):
+            _merge_data(child, destination / child.name, relative / child.name)
+        source.rmdir()
+        return
+    if source.is_file() and destination.is_file() and source.read_bytes() == destination.read_bytes():
+        source.unlink()
+        return
+    raise SystemExit(f"The Field Tool Mac resources already contain a different {relative.as_posix()}.")
 
 
 def _relocate_macos_folder(folder: Path, macos: Path, resources: Path, keep: set[str] | None = None) -> None:

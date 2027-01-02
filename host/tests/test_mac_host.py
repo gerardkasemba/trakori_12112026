@@ -165,6 +165,11 @@ class MacLaunchTests(unittest.TestCase):
         (mixed / "hazmat.txt").write_text("data", encoding="utf-8")
         (static / "trakori-app-icon.svg").write_text("<svg></svg>", encoding="utf-8")
         (macos / "trakori" / "field_eula.txt").write_text("agreement", encoding="utf-8")
+        # Nuitka leaves this folder in both places.
+        for place in (macos, app / "Contents" / "Resources"):
+            (place / "tcl-files" / "cookiejar0.2").mkdir(parents=True)
+            (place / "tcl-files" / "cookiejar0.2" / "idna.tcl").write_text("same", encoding="utf-8")
+        (macos / "tcl-files" / "init.tcl").write_text("init", encoding="utf-8")
 
         def fake_macho(path: Path) -> bool:
             return path.is_file() and not path.is_symlink() and path.name in {"TraKoRiField", "mod.so"}
@@ -186,6 +191,20 @@ class MacLaunchTests(unittest.TestCase):
         self.assertTrue(link.is_file())
         self.assertIn("trakori", link.read_text(encoding="utf-8"))
         self.assertEqual((app / "Contents" / "Resources" / "trakori" / "field_eula.txt").read_text(encoding="utf-8"), "agreement")
+        tcl = app / "Contents" / "Resources" / "tcl-files"
+        self.assertEqual((tcl / "init.tcl").read_text(encoding="utf-8"), "init")
+        self.assertEqual((tcl / "cookiejar0.2" / "idna.tcl").read_text(encoding="utf-8"), "same")
+        self.assertTrue((macos / "tcl-files").is_file())
+
+    def test_field_mac_data_stops_on_a_different_copy(self):
+        from hostsetup import sign_mac
+
+        root = Path(tempfile.mkdtemp(prefix="trakori-field-mac-"))
+        for name in ("a", "b"):
+            (root / name).mkdir()
+            (root / name / "init.tcl").write_text(name, encoding="utf-8")
+        with self.assertRaises(SystemExit):
+            sign_mac._merge_data(root / "a", root / "b", Path("tcl-files"))
 
 
 if __name__ == "__main__":
