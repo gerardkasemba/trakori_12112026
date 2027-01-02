@@ -11,7 +11,7 @@ permissions:
 jobs:
   intel:
     runs-on: macos-15-intel
-    timeout-minutes: 90
+    timeout-minutes: 120
     defaults:
       run:
         working-directory: host
@@ -71,7 +71,7 @@ jobs:
 
       - name: Build the Intel Field Tool app
         run: |
-          python -m pip install -r requirements.txt pyinstaller
+          python -m pip install -r requirements.txt pyinstaller nuitka
           python hostsetup/build_intel.py field
           ditto -c -k --keepParent "build/intel-field/TraKoRi Field.app" build/intel-field.zip
 
@@ -87,7 +87,7 @@ jobs:
   mac:
     needs: intel
     runs-on: macos-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
     defaults:
       run:
         working-directory: host
@@ -133,7 +133,7 @@ jobs:
           python-version: "3.14"
 
       - name: Install
-        run: python -m pip install -r requirements.txt pyinstaller
+        run: python -m pip install -r requirements.txt pyinstaller nuitka
 
       - name: Import Developer ID certificates
         env:
