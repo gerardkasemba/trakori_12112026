@@ -86,19 +86,45 @@ def strip_signature(path: Path) -> None:
     )
 
 
-def sign_macho(path: Path, identity: str) -> None:
+def adhoc_sign(path: Path) -> None:
+    """Give a joined Mac program a valid signature slot that Developer ID can replace."""
+    run(["codesign", "--force", "--sign", "-", str(path)])
+
+
+def describe_macho(path: Path) -> str:
+    lines = [str(path)]
+    for command in (
+        ["file", "-b", str(path)],
+        ["lipo", "-archs", str(path)],
+        ["codesign", "-dv", "--verbose=4", str(path)],
+    ):
+        done = subprocess.run(command, check=False, text=True, capture_output=True)
+        text = ((done.stdout or "") + (done.stderr or "")).strip()
+        if text:
+            lines.append(text)
+    return "\n".join(lines)
+
+
+def sign_macho(path: Path, identity: str, entitlements: bool = False) -> None:
     strip_signature(path)
-    run([
+    adhoc_sign(path)
+    command = [
         "codesign", "--force", "--timestamp", "--options", "runtime",
-        "--entitlements", str(ENTITLEMENTS),
         "--sign", identity, str(path),
-    ])
+    ]
+    if entitlements:
+        command[5:5] = ["--entitlements", str(ENTITLEMENTS)]
+    try:
+        run(command)
+    except (subprocess.CalledProcessError, SystemExit):
+        print(describe_macho(path), flush=True)
+        raise
 
 
 def sign_tree(folder: Path, identity: str) -> None:
     files = sorted((path for path in folder.rglob("*") if macho(path)), key=lambda path: len(path.parts), reverse=True)
     for path in files:
-        sign_macho(path, identity)
+        sign_macho(path, identity, entitlements=path.suffix.lower() not in {".so", ".dylib"})
 
 
 def macho_arches(path: Path) -> str:
@@ -147,6 +173,7 @@ def universal_field_app(arm: Path, intel: Path, destination: Path) -> None:
             strip_signature(intel_thin)
             run(["lipo", "-create", str(arm_thin), str(intel_thin), "-output", str(combined)])
             strip_signature(combined)
+            adhoc_sign(combined)
             shutil.copy2(combined, target)
             target.chmod(mode)
             arches = macho_arches(target)
@@ -382,9 +409,9 @@ def build_field(application: str, installer: str) -> None:
         "TraKoRi Field Tool\n\n"
         "On a Mac, open TraKoRi-Field.pkg.\n"
         "On Linux, run bash TraKoRi-Field.sh.\n"
-        "The tool opens in a browser on this computer. No account is needed.\n"
+        "The tool opens in a browser on this computer.\n"
         "Read the agreement and accept it before you connect to a copier.\n"
-        "Passwords you type stay on this laptop.\n",
+        "A pull or push needs internet and a Field Tool key.\n",
         encoding="utf-8",
     )
     if FIELD_ZIP.exists():
